@@ -345,27 +345,15 @@ jobs:
   build-flatpak:
     needs: get-version
     runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-24.08
+      options: --privileged
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install Flatpak tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder elfutils curl
-          if ! flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo; then
-            curl -fsSL https://dl.flathub.org/repo/flathub.gpg -o /tmp/flathub.gpg
-            flatpak remote-add --if-not-exists --user --gpg-import=/tmp/flathub.gpg flathub https://dl.flathub.org/repo/
-            rm -f /tmp/flathub.gpg
-          fi
-          flatpak install --user -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
 
       - name: Build Flatpak bundle
         run: |
           VERSION="${{ needs.get-version.outputs.version }}"
-
-          # Pre-download Python wheels into vendor/ so flatpak-builder can install offline
-          mkdir -p flatpak_vendor
-          python3 -m pip download --dest flatpak_vendor -r requirements.txt
 
           cat > io.github.arkanista.KOverlay.json << 'EOF'
           {
@@ -388,6 +376,9 @@ jobs:
               {
                 "name": "koverlay",
                 "buildsystem": "simple",
+                "build-options": {
+                  "build-args": ["--share=network"]
+                },
                 "build-commands": [
                   "mkdir -p /app/opt/koverlay /app/bin /app/share/applications",
                   "cp *.py /app/opt/koverlay/",
@@ -399,7 +390,7 @@ jobs:
                   "if [ -d bin ]; then mkdir -p /app/opt/koverlay/bin && cp -r bin/* /app/opt/koverlay/bin/ && chmod 755 /app/opt/koverlay/bin/*; fi",
                   "if [ -d mumble_plugin ]; then mkdir -p /app/opt/koverlay/mumble_plugin && cp -r mumble_plugin/* /app/opt/koverlay/mumble_plugin/; fi",
                   "for size in 16 32 48 64 128 256 512; do if [ -f icons/koverlay-${size}.png ]; then mkdir -p /app/share/icons/hicolor/${size}x${size}/apps && cp icons/koverlay-${size}.png /app/share/icons/hicolor/${size}x${size}/apps/io.github.arkanista.KOverlay.png; fi; done",
-                  "pip3 install --no-index --find-links=flatpak_vendor --prefix=/app -r requirements.txt",
+                  "pip3 install --no-cache-dir --prefix=/app -r requirements.txt",
                   "printf '#!/bin/bash\nexport PATH=\"$PATH:/app/opt/koverlay/bin\"\ncd /app/opt/koverlay || exit 1\nexec python3 koverlay.py \"$@\"\n' > /app/bin/koverlay && chmod 755 /app/bin/koverlay",
                   "printf '[Desktop Entry]\nVersion=1.5\nType=Application\nName=KOverlay\nGenericName=Voice Overlay\nComment=Universal TeamSpeak 3, Mumble and Discord Overlay with TTS\nExec=koverlay\nIcon=io.github.arkanista.KOverlay\nTerminal=false\nCategories=Utility;Network;Audio;\nKeywords=teamspeak;ts3;mumble;discord;overlay;tts;eve;\n' > /app/share/applications/io.github.arkanista.KOverlay.desktop"
                 ],
@@ -414,7 +405,7 @@ jobs:
           }
           EOF
 
-          flatpak-builder --user --force-clean --repo=repo flatpak_build io.github.arkanista.KOverlay.json
+          flatpak-builder --force-clean --disable-rofiles-fuse --repo=repo flatpak_build io.github.arkanista.KOverlay.json
           flatpak build-bundle repo "KOverlay-${VERSION}-x86_64.flatpak" io.github.arkanista.KOverlay
 
       - name: Upload Flatpak artifact
