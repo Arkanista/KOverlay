@@ -454,6 +454,8 @@ class OverlayWindow(QWidget):
         self.last_clients = []
         self.is_initial_snapshot = True
         self.discord_channels_state = None
+        self.extra_channel_history = {}
+        self._extra_channels_initialized = set()
         
         # Give this widget an object name to apply styles exclusively
         self.setObjectName("OverlayWindowMain")
@@ -864,6 +866,27 @@ class OverlayWindow(QWidget):
             if any(d.get("leave_time") is not None for d in self.user_history.values()):
                 has_pending = True
 
+        if not has_pending and getattr(self, 'extra_channel_history', None):
+            if history_enabled:
+                for ch_hist in self.extra_channel_history.values():
+                    for data in ch_hist.values():
+                        if data.get("leave_time") is not None:
+                            has_pending = True
+                            break
+                        join_time = data.get("join_time", 0)
+                        if join_time > 0 and (current_time - join_time < history_duration + 2):
+                            has_pending = True
+                            break
+                    if has_pending:
+                        break
+            else:
+                if any(
+                    d.get("leave_time") is not None
+                    for ch_hist in self.extra_channel_history.values()
+                    for d in ch_hist.values()
+                ):
+                    has_pending = True
+
         if not has_pending and any(d.get("external", False) for d in self.user_history.values()):
             has_pending = True
 
@@ -1150,6 +1173,8 @@ class OverlayWindow(QWidget):
     def reset_voice_state(self):
         """Cleanly resets all user history, labels, and state without triggering leave/join events or TTS."""
         self.discord_channels_state = None
+        self.extra_channel_history.clear()
+        self._extra_channels_initialized.clear()
         self._clear_current_channel_state()
         self._clear_widget_map(self.channel_headers)
         self._clear_widget_map(self.extra_channel_labels)
@@ -1172,7 +1197,88 @@ class OverlayWindow(QWidget):
         s = (name or "").strip()
         return bool(s and not re.match(r"^[Uu]ser_\d+$", s) and s.lower() != "unknown")
 
-    def _compute_discord_display_sections(self, current_cid):
+    def _update_extra_channel_history(self, cid: str, raw_members: list, is_synced: bool, current_time: float) -> list:
+        history_enabled = bool(self.config.get("history_enabled", False))
+        history_duration = float(self.config.get("history_duration", 60))
+
+        clean_members = []
+        seen_keys = set()
+        for m in (raw_members or []):
+            if not isinstance(m, dict):
+                continue
+            name = (m.get("name") or "").strip()
+            if not self._is_valid_display_name(name):
+                continue
+            m_key = str(m.get("clid") or name)
+            if m_key in seen_keys:
+                continue
+            seen_keys.add(m_key)
+            clean_members.append((m_key, m))
+
+        if not history_enabled:
+            ch_hist = {}
+            for m_key, m in clean_members:
+                ch_hist[m_key] = {
+                    "key": m_key,
+                    "name": (m.get("name") or "").strip(),
+                    "join_time": 0,
+                    "leave_time": None,
+                    "status_icons": list(m.get("status_icons", [])),
+                    "is_self": bool(m.get("is_self", False)),
+                }
+            self.extra_channel_history[cid] = ch_hist
+            if is_synced:
+                self._extra_channels_initialized.add(cid)
+            return list(ch_hist.values())
+
+        ch_hist = self.extra_channel_history.setdefault(cid, {})
+        is_initial = cid not in self._extra_channels_initialized
+        if is_synced:
+            self._extra_channels_initialized.add(cid)
+
+        active_keys = set()
+        for m_key, m in clean_members:
+            active_keys.add(m_key)
+            is_self_user = bool(m.get("is_self", False))
+            m_name = (m.get("name") or "").strip()
+            m_icons = list(m.get("status_icons", []))
+            if m_key not in ch_hist:
+                join_time = 0 if (is_initial or is_self_user) else current_time
+                ch_hist[m_key] = {
+                    "key": m_key,
+                    "name": m_name,
+                    "join_time": join_time,
+                    "leave_time": None,
+                    "status_icons": m_icons,
+                    "is_self": is_self_user,
+                }
+            else:
+                entry = ch_hist[m_key]
+                if entry.get("leave_time") is not None:
+                    entry["join_time"] = 0 if (is_initial or is_self_user) else current_time
+                    entry["leave_time"] = None
+                elif is_self_user:
+                    entry["join_time"] = 0
+                entry["name"] = m_name
+                entry["status_icons"] = m_icons
+                entry["is_self"] = is_self_user
+
+        if not is_initial and is_synced:
+            for m_key, entry in list(ch_hist.items()):
+                if m_key not in active_keys:
+                    if entry.get("is_self", False):
+                        del ch_hist[m_key]
+                        continue
+                    if entry.get("leave_time") is None:
+                        entry["leave_time"] = current_time
+                    elif current_time - entry["leave_time"] > history_duration:
+                        del ch_hist[m_key]
+
+        return list(ch_hist.values())
+
+    def _compute_discord_display_sections(self, current_cid, current_time: float = None):
+        if current_time is None:
+            current_time = time.time()
         if self.config.get("voice_backend", "ts3") != "discord":
             return False, []
 
@@ -1188,9 +1294,20 @@ class OverlayWindow(QWidget):
                 watched_ids.append(sx)
 
         if not watched_ids:
+            self.extra_channel_history.clear()
+            self._extra_channels_initialized.clear()
             return False, []
 
         current_cid_str = str(current_cid).strip() if (current_cid is not None and str(current_cid).strip() != "") else None
+        if current_cid_str:
+            self.extra_channel_history.pop(current_cid_str, None)
+            self._extra_channels_initialized.discard(current_cid_str)
+
+        for old_cid in list(self.extra_channel_history.keys()):
+            if old_cid not in seen_w:
+                self.extra_channel_history.pop(old_cid, None)
+                self._extra_channels_initialized.discard(old_cid)
+
         candidate_cids = list(watched_ids)
         # Always show the channel the user is currently in, even if excluded/unchecked
         if current_cid_str and current_cid_str not in seen_w:
@@ -1255,21 +1372,28 @@ class OverlayWindow(QWidget):
                     "members": [],
                 })
             else:
-                raw_members = (state_channels.get(cid) or {}).get("members", [])
-                clean_members = [
-                    m for m in raw_members
-                    if isinstance(m, dict) and self._is_valid_display_name(m.get("name", ""))
-                ]
-                clean_members.sort(key=lambda m: clean_nickname(m["name"], self.config).lower())
+                sc = state_channels.get(cid)
+                raw_members = sc.get("members", []) if isinstance(sc, dict) else []
+                if isinstance(sc, dict) and "synced" in sc:
+                    is_synced = bool(sc["synced"])
+                else:
+                    is_synced = isinstance(sc, dict)
+
+                entries = self._update_extra_channel_history(cid, raw_members, is_synced, current_time)
+                active_entries = [e for e in entries if e.get("leave_time") is None]
+                left_entries = [e for e in entries if e.get("leave_time") is not None]
+                active_entries.sort(key=lambda e: clean_nickname(e["name"], self.config).lower())
+                left_entries.sort(key=lambda e: (-(e.get("leave_time") or 0), clean_nickname(e["name"], self.config).lower()))
                 if limit_enabled and limit_count > 0:
-                    clean_members = clean_members[:limit_count]
-                if not clean_members and not show_empty:
+                    active_entries = active_entries[:limit_count]
+                display_entries = active_entries + left_entries
+                if not display_entries and not show_empty:
                     continue
                 sections.append({
                     "id": cid,
                     "name": ch_name,
                     "is_current": False,
-                    "members": clean_members,
+                    "members": display_entries,
                 })
 
         return True, sections
@@ -1307,15 +1431,24 @@ class OverlayWindow(QWidget):
         ]
         clients = clean_clients
 
-        is_multi, sections = self._compute_discord_display_sections(my_cid)
+        current_time = time.time()
+        is_multi, sections = self._compute_discord_display_sections(my_cid, current_time=current_time)
         has_current = bool(clients and my_cid is not None and my_cid != "")
 
         # If disconnected from voice / not in any channel / empty channel
         if not has_current:
-            if not is_multi or not sections:
+            if not is_multi:
                 self.reset_voice_state()
                 return
             self._clear_current_channel_state()
+            if not sections:
+                self._clear_widget_map(self.channel_headers)
+                self._clear_widget_map(self.extra_channel_labels)
+                self._update_overlay_geometry()
+                return
+
+        history_enabled = bool(self.config.get("history_enabled", False))
+        history_duration = float(self.config.get("history_duration", 60))
 
         font_family = self.config.get("font_family", "Sans Serif")
         font_size = self.config.get("font_size", 11)
@@ -1343,7 +1476,6 @@ class OverlayWindow(QWidget):
         display_names = []
         if has_current:
             self.last_clients = clients
-            current_time = time.time()
 
             # Purge any previously stored invalid placeholder users from history
             for k in list(self.user_history.keys()):
@@ -1355,8 +1487,6 @@ class OverlayWindow(QWidget):
                     self.last_talk_was_whisper.pop(k, None)
                     self.user_status_icons.pop(k, None)
 
-            history_enabled = self.config.get("history_enabled", False)
-            history_duration = self.config.get("history_duration", 60)
             fade_duration = float(self.config.get("speaker_fade_duration", 5))
 
             changed_channel = False
@@ -1722,7 +1852,7 @@ class OverlayWindow(QWidget):
                         self.users_container.addWidget(lbl)
                 else:
                     for m in sec_members:
-                        m_key = (sec_cid, str(m.get("clid") or m["name"]))
+                        m_key = (sec_cid, str(m.get("key") or m.get("clid") or m["name"]))
                         active_extra_keys.add(m_key)
                         lbl = self.extra_channel_labels.get(m_key)
                         if lbl is None:
@@ -1732,9 +1862,19 @@ class OverlayWindow(QWidget):
                         lbl.setFixedHeight(other_row_height)
                         lbl.set_indent(10)
                         clean_name = clean_nickname(m["name"], self.config)
-                        row_icons = list(m.get("status_icons", [])) if show_discord_icons else []
-                        lbl.set_content(clean_name, "", row_icons, discord_icon_pos)
-                        lbl.setStyleSheet(f"color: {col_other_users}; background-color: transparent; border: none;")
+                        is_left = m.get("leave_time") is not None
+                        is_new = (
+                            history_enabled
+                            and not is_left
+                            and not m.get("is_self", False)
+                            and m.get("join_time", 0) > 0
+                            and (current_time - m["join_time"] < history_duration)
+                        )
+                        arrow_text = "🡇" if is_left else ("🡅" if is_new else "")
+                        row_icons = list(m.get("status_icons", [])) if (show_discord_icons and not is_left) else []
+                        lbl.set_content(clean_name, arrow_text, row_icons, discord_icon_pos)
+                        row_col = col_left if is_left else col_other_users
+                        lbl.setStyleSheet(f"color: {row_col}; background-color: transparent; border: none;")
                         lbl.setVisible(True)
                         self.users_container.addWidget(lbl)
 

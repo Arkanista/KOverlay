@@ -598,6 +598,7 @@ class DiscordClientThread(QThread):
                 "name": self.current_channel_name or meta.get("name", ""),
                 "guild_id": self.current_guild_id or meta.get("guild_id", ""),
                 "is_current": True,
+                "synced": bool(self._channel_synced),
                 "members": list(self.channel_members.values()),
             }
 
@@ -610,6 +611,7 @@ class DiscordClientThread(QThread):
                 "name": meta.get("name", ""),
                 "guild_id": meta.get("guild_id", ""),
                 "is_current": False,
+                "synced": (cid in self.watched_members),
                 "members": list(self.watched_members.get(cid, {}).values()),
             }
 
