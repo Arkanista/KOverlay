@@ -351,8 +351,12 @@ jobs:
       - name: Install Flatpak tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder elfutils
-          flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder elfutils curl
+          if ! flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo; then
+            curl -fsSL https://dl.flathub.org/repo/flathub.gpg -o /tmp/flathub.gpg
+            flatpak remote-add --if-not-exists --user --gpg-import=/tmp/flathub.gpg flathub https://dl.flathub.org/repo/
+            rm -f /tmp/flathub.gpg
+          fi
           flatpak install --user -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
 
       - name: Build Flatpak bundle
