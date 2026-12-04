@@ -5,17 +5,20 @@ import subprocess
 import sys
 from PyQt6.QtWidgets import QSystemTrayIcon, QMenu, QApplication
 from PyQt6.QtGui import QIcon, QCursor
-from PyQt6.QtCore import pyqtSignal, pyqtSlot, pyqtProperty, QObject, QPoint, Qt, pyqtClassInfo
+from PyQt6.QtCore import pyqtSignal, pyqtSlot, pyqtProperty, QObject, QPoint, Qt, pyqtClassInfo, QMetaType
+from config import APP_VERSION
 from i18n import tr
 
 try:
     from PyQt6.QtDBus import (
         QDBusAbstractAdaptor,
+        QDBusArgument,
         QDBusConnection,
         QDBusInterface,
         QDBusMessage,
         QDBusObjectPath,
         QDBusServiceWatcher,
+        QDBusVariant,
     )
     _HAS_QTDBUS = True
 except Exception:
@@ -62,6 +65,7 @@ if _HAS_QTDBUS:
 
         NewTitle = pyqtSignal()
         NewIcon = pyqtSignal()
+        NewToolTip = pyqtSignal()
         NewStatus = pyqtSignal(str)
 
         def __init__(self, parent_obj: QObject, tray, icon_name: str, icon_theme_path: str, title: str):
@@ -76,6 +80,7 @@ if _HAS_QTDBUS:
             if title != self._title:
                 self._title = title
                 self.NewTitle.emit()
+                self.NewToolTip.emit()
 
         @pyqtProperty(str)
         def Category(self) -> str:
@@ -133,6 +138,53 @@ if _HAS_QTDBUS:
         def ProvideXdgActivationToken(self, token: str):
             pass
 
+    @pyqtClassInfo("D-Bus Interface", "org.freedesktop.DBus.Properties")
+    class _KDEStatusNotifierPropsAdaptor(QDBusAbstractAdaptor):
+        """Exports org.kde.StatusNotifierItem properties including the (sa(iiay)ss) ToolTip struct."""
+
+        def __init__(self, parent_obj: QObject, sni_adaptor: _KDEStatusNotifierAdaptor, img_metatype: QMetaType):
+            super().__init__(parent_obj)
+            self._sni = sni_adaptor
+            self._img_mt = img_metatype
+
+        def _make_tooltip(self, raw_text: str):
+            parts = str(raw_text or "").split(" \u2014 ", 1)
+            tt_title = parts[0]
+            tt_sub = parts[1] if len(parts) > 1 else ""
+            arg = QDBusArgument()
+            arg.beginStructure()
+            arg.add("")
+            arg.beginArray(self._img_mt)
+            arg.endArray()
+            arg.add(tt_title)
+            arg.add(tt_sub)
+            arg.endStructure()
+            return arg
+
+        def _all_props(self) -> dict:
+            props = {
+                "Category": "ApplicationStatus",
+                "Id": "koverlay",
+                "Title": self._sni._title,
+                "Status": "Active",
+                "WindowId": 0,
+                "ItemIsMenu": False,
+                "Menu": QDBusObjectPath("/NO_DBUSMENU"),
+                "IconName": self._sni._icon_name,
+                "IconThemePath": self._sni._icon_theme_path,
+            }
+            if self._img_mt is not None and self._img_mt.isValid():
+                props["ToolTip"] = self._make_tooltip(self._sni._title)
+            return props
+
+        @pyqtSlot(str, result="QVariantMap")
+        def GetAll(self, _interface_name: str):
+            return self._all_props()
+
+        @pyqtSlot(str, str, result=QDBusVariant)
+        def Get(self, _interface_name: str, property_name: str):
+            return QDBusVariant(self._all_props().get(property_name, ""))
+
 
 class TrayIcon(QSystemTrayIcon):
     move_toggled = pyqtSignal(bool)
@@ -154,7 +206,7 @@ class TrayIcon(QSystemTrayIcon):
         icon_path = os.path.join(app_dir, "icon.png")
         self._icon_path = icon_path
         self.setIcon(QIcon(icon_path))
-        self._tooltip_text = tr("tray.tooltip_default", "KOverlay v1.2.6")
+        self._tooltip_text = f"KOverlay v{APP_VERSION}"
         super().setToolTip(self._tooltip_text)
 
         # Create stay-open root menu and stay-open submenus
@@ -238,6 +290,7 @@ class TrayIcon(QSystemTrayIcon):
         self._sni_service_name = None
         self._sni_host = None
         self._sni_adaptor = None
+        self._sni_props_adaptor = None
         self._sni_watcher = None
 
         desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
@@ -246,6 +299,11 @@ class TrayIcon(QSystemTrayIcon):
         if sys.platform != "win32" and not is_gnome_only and _HAS_QTDBUS:
             bus = QDBusConnection.sessionBus()
             if bus.isConnected() and bus.interface() and bus.interface().isServiceRegistered("org.kde.StatusNotifierWatcher"):
+                img_mt = QMetaType.fromName(b"KDbusImageStruct")
+                if not img_mt.isValid():
+                    super().show()
+                    super().hide()
+                    img_mt = QMetaType.fromName(b"KDbusImageStruct")
                 self._sni_mode = True
                 self._sni_bus = bus
                 self._sni_service_name = f"org.kde.StatusNotifierItem-{os.getpid()}-1"
@@ -253,6 +311,9 @@ class TrayIcon(QSystemTrayIcon):
                 self._sni_host = QObject(self)
                 self._sni_adaptor = _KDEStatusNotifierAdaptor(
                     self._sni_host, self, icon_name, app_dir, self._tooltip_text
+                )
+                self._sni_props_adaptor = _KDEStatusNotifierPropsAdaptor(
+                    self._sni_host, self._sni_adaptor, img_mt
                 )
                 self._sni_watcher = QDBusServiceWatcher(
                     "org.kde.StatusNotifierWatcher",
@@ -548,15 +609,18 @@ class TrayIcon(QSystemTrayIcon):
         refresh_act.triggered.connect(self.discord_refresh_channels_requested.emit)
 
     def set_discord_auth_status(self, authorized: bool, is_active_platform: bool = False):
+        self._last_discord_auth_args = (bool(authorized), bool(is_active_platform))
         if hasattr(self, 'discord_menu') and hasattr(self, 'action_discord_reauth'):
             if is_active_platform and not authorized:
                 self.discord_menu.setTitle(tr("tray.platform_discord_warn", "Discord (!)"))
                 self.action_discord_reauth.setText(tr("tray.discord_reauth_required", "Re-authorize (Required)"))
-                self.setToolTip(tr("tray.tooltip_discord_unauth", "KOverlay v1.2.6 — Discord: Not authorized"))
+                self.setToolTip(
+                    f"KOverlay v{APP_VERSION} \u2014 {tr('settings.discord_status_unauth', 'Discord: Not authorized')}"
+                )
             else:
                 self.discord_menu.setTitle(tr("tray.platform_discord", "Discord"))
                 self.action_discord_reauth.setText(tr("tray.discord_reauth", "Re-authorize"))
-                self.setToolTip(tr("tray.tooltip_default", "KOverlay v1.2.6"))
+                self.setToolTip(f"KOverlay v{APP_VERSION}")
 
     def retranslate_ui(self):
         self.move_action.setText(tr("tray.move_overlays", "Move Overlays"))
@@ -569,6 +633,8 @@ class TrayIcon(QSystemTrayIcon):
             self.discord_sub_channels_menu.setTitle(tr("tray.discord_voice_channels", "Voice Channels"))
         if getattr(self, '_cached_discord_channels_args', None) is not None:
             self.update_discord_channels(*self._cached_discord_channels_args)
+        if getattr(self, '_last_discord_auth_args', None) is not None:
+            self.set_discord_auth_status(*self._last_discord_auth_args)
         self.platform_menu.setTitle(tr("tray.platform", "Platform"))
         self.action_ts3.setText(tr("tray.platform_ts3", "TeamSpeak 3"))
         self.action_mumble.setText(tr("tray.platform_mumble", "Mumble"))

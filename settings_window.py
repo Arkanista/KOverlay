@@ -14,6 +14,7 @@ import tempfile
 import threading
 import hashlib
 from tts_manager import get_tts_manager
+from config import APP_VERSION
 
 class ScrollFilter(QObject):
     def eventFilter(self, obj, event):
@@ -32,7 +33,7 @@ class SettingsWindow(QWidget):
 
     def __init__(self, current_config, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("KOverlay Settings")
+        self.setWindowTitle(f"KOverlay Settings — v{APP_VERSION}")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setMinimumWidth(960)
         self.resize(1100, 768)
@@ -1144,6 +1145,10 @@ class SettingsWindow(QWidget):
         layout.addWidget(self.monitors_group)
         
         button_layout = QHBoxLayout()
+        self.version_label = QLabel(f"KOverlay v{APP_VERSION}")
+        self.version_label.setStyleSheet("color: gray; font-weight: bold;")
+        button_layout.addWidget(self.version_label)
+        button_layout.addStretch()
         self.save_btn = QPushButton("Close")
         self.save_btn.clicked.connect(self.accept)
         button_layout.addWidget(self.save_btn)
@@ -1694,7 +1699,7 @@ class SettingsWindow(QWidget):
 
     def retranslate_ui(self):
         from i18n import tr
-        self.setWindowTitle(tr("settings.title", "KOverlay Settings"))
+        self.setWindowTitle(f"{tr('settings.title', 'KOverlay Settings')} — v{APP_VERSION}")
         if hasattr(self, 'banner_label'):
             self.banner_label.setText(tr("settings.banner_important", "ℹ️ <b>Important:</b> KOverlay must remain running in the background (system tray) for the overlay to appear."))
         if hasattr(self, 'general_group'):
