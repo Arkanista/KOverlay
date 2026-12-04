@@ -15,33 +15,6 @@ import threading
 import hashlib
 from tts_manager import get_tts_manager
 
-class LineHeightSpinBox(QSpinBox):
-    def __init__(self, get_auto_val, parent=None):
-        super().__init__(parent)
-        self.get_auto_val = get_auto_val
-
-    def stepEnabled(self):
-        flags = QAbstractSpinBox.StepEnabledFlag.StepNone
-        if not self.isReadOnly():
-            if self.value() < self.maximum():
-                flags |= QAbstractSpinBox.StepEnabledFlag.StepUpEnabled
-            if self.value() > 0 or self.get_auto_val() > 1:
-                flags |= QAbstractSpinBox.StepEnabledFlag.StepDownEnabled
-        return flags
-
-    def stepBy(self, steps):
-        auto_h = self.get_auto_val()
-        if self.value() == 0:
-            if steps > 0:
-                self.setValue(auto_h + (steps - 1) if auto_h > 0 else steps)
-            else:
-                self.setValue(max(1, auto_h + steps))
-        else:
-            new_val = self.value() + steps
-            if new_val < 0:
-                new_val = 0
-            self.setValue(new_val)
-
 class ScrollFilter(QObject):
     def eventFilter(self, obj, event):
         if event.type() == QEvent.Type.Wheel:
@@ -55,6 +28,7 @@ class SettingsWindow(QWidget):
     finished = pyqtSignal(int)
     closed = pyqtSignal()
     reset_positions_requested = pyqtSignal()
+    discord_manage_channels_requested = pyqtSignal()
 
     def __init__(self, current_config, parent=None):
         super().__init__(parent)
@@ -205,6 +179,10 @@ class SettingsWindow(QWidget):
         self.discord_reauth_btn.setToolTip("Request a fresh Discord authorization token without unauthorizing first.")
         self.discord_reauth_btn.clicked.connect(self._start_discord_authorization)
         discord_row1.addWidget(self.discord_reauth_btn)
+
+        self.discord_channels_btn = QPushButton("Voice Channels & Order...")
+        self.discord_channels_btn.clicked.connect(self.discord_manage_channels_requested.emit)
+        discord_row1.addWidget(self.discord_channels_btn)
         discord_row1.addStretch()
         discord_layout.addLayout(discord_row1)
 
@@ -1130,80 +1108,18 @@ class SettingsWindow(QWidget):
         opacity_layout.addWidget(self.opacity_move_val_label)
         monitors_group_layout.addLayout(opacity_layout)
 
-        # Font settings
-        font_layout = QHBoxLayout()
-        self.font_combo = QFontComboBox()
-        self.font_combo.setCurrentFont(QFont(self.config.get("font_family", "Sans Serif")))
-        self.font_combo.currentFontChanged.connect(self._on_font_changed)
-        self.font_size = QSpinBox()
-        self.font_size.setRange(6, 72)
-        self.font_size.setValue(self.config.get("font_size", 11))
-        self.font_size.valueChanged.connect(self._on_font_changed)
-
-        self.line_height_spin = LineHeightSpinBox(self._get_default_line_height)
-        self.line_height_spin.setRange(0, 150)
-        self.line_height_spin.setSuffix(" px")
-        self._update_line_height_special_value()
-        self.line_height_spin.setValue(self.config.get("line_height", 0))
-        self.line_height_spin.valueChanged.connect(self._on_change)
-
-        self.font_label = QLabel("Font:")
-        font_layout.addWidget(self.font_label)
-        font_layout.addWidget(self.font_combo)
-        self.font_size_label = QLabel("Size:")
-        font_layout.addWidget(self.font_size_label)
-        font_layout.addWidget(self.font_size)
-        self.line_height_label = QLabel("Line height:")
-        font_layout.addWidget(self.line_height_label)
-        font_layout.addWidget(self.line_height_spin)
-        self.line_height_auto_btn = QPushButton("Auto")
-        self.line_height_auto_btn.setToolTip("Reset line height to Auto (calculated dynamically from font size)")
-        self.line_height_auto_btn.clicked.connect(lambda: self.line_height_spin.setValue(0))
-        font_layout.addWidget(self.line_height_auto_btn)
-        font_layout.addStretch()
-        monitors_group_layout.addLayout(font_layout)
-
-        # Color Buttons
-        color_layout = QHBoxLayout()
-        self.color_btn = QPushButton("Choose Background Color")
-        self.current_bg_color = self.config.get("bg_color", "#000000")
-        self._update_color_btn()
-        self.color_btn.clicked.connect(self._choose_color)
-        color_layout.addWidget(self.color_btn)
-        
-        self.text_color_normal_btn = QPushButton("Choose Text Color (Normal)")
-        val_normal = self.config.get("text_color_normal", "#96ffffff")
-        if val_normal.startswith("rgba"): val_normal = "#96ffffff"
-        self.current_text_color_normal = val_normal
-        self._update_text_color_normal_btn()
-        self.text_color_normal_btn.clicked.connect(self._choose_text_color_normal)
-        color_layout.addWidget(self.text_color_normal_btn)
-        
-        self.text_color_talking_btn = QPushButton("Choose Text Color (Talking)")
-        val_talking = self.config.get("text_color_talking", "#00ffcc")
-        if val_talking.startswith("rgba"): val_talking = "#00ffcc"
-        self.current_text_color_talking = val_talking
-        self._update_text_color_talking_btn()
-        self.text_color_talking_btn.clicked.connect(self._choose_text_color_talking)
-        color_layout.addWidget(self.text_color_talking_btn)
-        
-        self.text_color_whisper_btn = QPushButton("Choose Text Color (Whisper)")
-        val_whisper = self.config.get("text_color_whisper", "#ff9900")
-        if val_whisper.startswith("rgba"): val_whisper = "#ff9900"
-        self.current_text_color_whisper = val_whisper
-        self._update_text_color_whisper_btn()
-        self.text_color_whisper_btn.clicked.connect(self._choose_text_color_whisper)
-        color_layout.addWidget(self.text_color_whisper_btn)
-        
-        self.text_color_left_btn = QPushButton("Choose Text Color (Left)")
-        val_left = self.config.get("text_color_left", "#808080")
-        if val_left.startswith("rgba"): val_left = "#808080"
-        self.current_text_color_left = val_left
-        self._update_text_color_left_btn()
-        self.text_color_left_btn.clicked.connect(self._choose_text_color_left)
-        color_layout.addWidget(self.text_color_left_btn)
-        
-        monitors_group_layout.addLayout(color_layout)
+        # Fonts & Colors (dedicated window)
+        appearance_layout = QHBoxLayout()
+        self.appearance_btn = QPushButton("Fonts & Colors...")
+        self.appearance_btn.clicked.connect(self._open_appearance_window)
+        appearance_layout.addWidget(self.appearance_btn)
+        self.appearance_summary_label = QLabel()
+        self.appearance_summary_label.setStyleSheet("color: gray;")
+        self._update_appearance_summary()
+        appearance_layout.addWidget(self.appearance_summary_label)
+        appearance_layout.addStretch()
+        monitors_group_layout.addLayout(appearance_layout)
+        self.appearance_dialog = None
 
         # Misc Settings
         misc_layout = QHBoxLayout()
@@ -1360,6 +1276,12 @@ class SettingsWindow(QWidget):
             timer.stop()
         if hasattr(self, '_auth_thread') and self._auth_thread is not None and self._auth_thread.isRunning():
             self._auth_thread.cancel()
+        if getattr(self, 'appearance_dialog', None) is not None:
+            try:
+                self.appearance_dialog.close()
+            except Exception:
+                pass
+            self.appearance_dialog = None
         self.finished.emit(0)
         self.closed.emit()
         super().closeEvent(event)
@@ -1388,67 +1310,32 @@ class SettingsWindow(QWidget):
     def _update_opacity_move_label(self, val):
         self.opacity_move_val_label.setText(f"{val}%")
 
-    def _update_color_btn(self):
-        c = QColor(self.current_bg_color)
-        text_col = 'white' if c.lightness() < 128 else 'black'
-        self.color_btn.setStyleSheet(f"background-color: {self.current_bg_color}; color: {text_col};")
+    def _update_appearance_summary(self):
+        if not hasattr(self, 'appearance_summary_label'):
+            return
+        fam = self.config.get("font_family", "Sans Serif")
+        sz = self.config.get("font_size", 11)
+        self.appearance_summary_label.setText(f"({fam}, {sz} pt)")
 
-    def _update_text_color_normal_btn(self):
-        c = QColor(self.current_text_color_normal)
-        text_col = 'white' if c.lightness() < 128 else 'black'
-        # Need to strip rgba/alpha for background if it has it, but it's fine
-        self.text_color_normal_btn.setStyleSheet(f"background-color: {self.current_text_color_normal}; color: {text_col};")
+    def _open_appearance_window(self):
+        if getattr(self, 'appearance_dialog', None) is not None:
+            self.appearance_dialog.show()
+            self.appearance_dialog.raise_()
+            self.appearance_dialog.activateWindow()
+            return
+        from appearance_window import AppearanceWindow
+        self.appearance_dialog = AppearanceWindow(self.config, parent=self)
+        self.appearance_dialog.config_changed.connect(self._on_appearance_changed)
+        self.appearance_dialog.closed.connect(self._on_appearance_closed)
+        self.appearance_dialog.show()
 
-    def _update_text_color_talking_btn(self):
-        c = QColor(self.current_text_color_talking)
-        text_col = 'white' if c.lightness() < 128 else 'black'
-        self.text_color_talking_btn.setStyleSheet(f"background-color: {self.current_text_color_talking}; color: {text_col};")
+    def _on_appearance_changed(self):
+        self._update_appearance_summary()
+        self.config_changed.emit()
 
-    def _update_text_color_whisper_btn(self):
-        c = QColor(self.current_text_color_whisper)
-        text_col = 'white' if c.lightness() < 128 else 'black'
-        self.text_color_whisper_btn.setStyleSheet(f"background-color: {self.current_text_color_whisper}; color: {text_col};")
+    def _on_appearance_closed(self):
+        self.appearance_dialog = None
 
-    def _update_text_color_left_btn(self):
-        c = QColor(self.current_text_color_left)
-        text_col = 'white' if c.lightness() < 128 else 'black'
-        self.text_color_left_btn.setStyleSheet(f"background-color: {self.current_text_color_left}; color: {text_col};")
-
-    def _choose_color(self):
-        color = QColorDialog.getColor(QColor(self.current_bg_color), self, "Select Background Color", QColorDialog.ColorDialogOption.ShowAlphaChannel)
-        if color.isValid():
-            self.current_bg_color = color.name(QColor.NameFormat.HexArgb)
-            self._update_color_btn()
-            self._on_change()
-            
-    def _choose_text_color_normal(self):
-        color = QColorDialog.getColor(QColor(self.current_text_color_normal), self, "Select Text Color (Normal)", QColorDialog.ColorDialogOption.ShowAlphaChannel)
-        if color.isValid():
-            self.current_text_color_normal = color.name(QColor.NameFormat.HexArgb)
-            self._update_text_color_normal_btn()
-            self._on_change()
-            
-    def _choose_text_color_talking(self):
-        color = QColorDialog.getColor(QColor(self.current_text_color_talking), self, "Select Text Color (Talking)", QColorDialog.ColorDialogOption.ShowAlphaChannel)
-        if color.isValid():
-            self.current_text_color_talking = color.name(QColor.NameFormat.HexArgb)
-            self._update_text_color_talking_btn()
-            self._on_change()
-            
-    def _choose_text_color_whisper(self):
-        color = QColorDialog.getColor(QColor(self.current_text_color_whisper), self, "Select Text Color (Whisper)", QColorDialog.ColorDialogOption.ShowAlphaChannel)
-        if color.isValid():
-            self.current_text_color_whisper = color.name(QColor.NameFormat.HexArgb)
-            self._update_text_color_whisper_btn()
-            self._on_change()
-            
-    def _choose_text_color_left(self):
-        color = QColorDialog.getColor(QColor(self.current_text_color_left), self, "Select Text Color (Left)", QColorDialog.ColorDialogOption.ShowAlphaChannel)
-        if color.isValid():
-            self.current_text_color_left = color.name(QColor.NameFormat.HexArgb)
-            self._update_text_color_left_btn()
-            self._on_change()
-            
     def _sync_backend_widgets(self):
         if hasattr(self, 'ts3_widget') and hasattr(self, 'backend_ts3_radio'):
             self.ts3_widget.setVisible(self.backend_ts3_radio.isChecked())
@@ -1690,21 +1577,6 @@ class SettingsWindow(QWidget):
                 self.reset_positions_btn.setText(tr("settings.reset_positions", "Reset overlay positions"))
         self._schedule_ui_timer(2000, _restore_reset_btn)
 
-    def _get_default_line_height(self) -> int:
-        font = self.font_combo.currentFont()
-        font.setPointSize(self.font_size.value())
-        font.setBold(True)
-        fm = QFontMetrics(font)
-        return max(fm.lineSpacing(), 12)
-
-    def _update_line_height_special_value(self):
-        def_h = self._get_default_line_height()
-        self.line_height_spin.setSpecialValueText(f"Auto ({def_h} px)")
-
-    def _on_font_changed(self):
-        self._update_line_height_special_value()
-        self._on_change()
-
     def _on_change(self):
         if not hasattr(self, 'monitor_checkboxes'):
             return
@@ -1739,14 +1611,6 @@ class SettingsWindow(QWidget):
         self.config["fixed_width"] = self.fixed_width_slider.value()
         if "opacity" in self.config:
             del self.config["opacity"]
-        self.config["font_family"] = self.font_combo.currentFont().family()
-        self.config["font_size"] = self.font_size.value()
-        self.config["line_height"] = self.line_height_spin.value()
-        self.config["bg_color"] = self.current_bg_color
-        self.config["text_color_normal"] = self.current_text_color_normal
-        self.config["text_color_talking"] = self.current_text_color_talking
-        self.config["text_color_whisper"] = self.current_text_color_whisper
-        self.config["text_color_left"] = self.current_text_color_left
         self.config["show_header"] = self.header_checkbox.isChecked()
         self.config["show_three_dots"] = self.three_dots_checkbox.isChecked()
         self.config["disable_blink"] = self.disable_blink_checkbox.isChecked()
@@ -1857,6 +1721,8 @@ class SettingsWindow(QWidget):
             self.mumble_install_btn.setText(tr("settings.mumble_install_btn", "Install / Recompile Mumble Plugin"))
         if hasattr(self, 'discord_reauth_btn'):
             self.discord_reauth_btn.setText(tr("settings.discord_btn_reauth", "Re-authorize"))
+        if hasattr(self, 'discord_channels_btn'):
+            self.discord_channels_btn.setText(tr("settings.discord_manage_channels", "Voice Channels & Order..."))
         self._update_discord_ui()
         if hasattr(self, 'discord_icons_checkbox'):
             self.discord_icons_checkbox.setText(tr("settings.discord_show_icons", "Show status icons (mute, deafen, etc.)"))
@@ -2026,24 +1892,11 @@ class SettingsWindow(QWidget):
             self.opacity_normal_label.setText(tr("settings.opacity_normal", "Background Opacity (Normal Mode):"))
         if hasattr(self, 'opacity_move_label'):
             self.opacity_move_label.setText(tr("settings.opacity_move", "Opacity (Move Mode):"))
-        if hasattr(self, 'font_label'):
-            self.font_label.setText(tr("settings.font", "Font:"))
-        if hasattr(self, 'font_size_label'):
-            self.font_size_label.setText(tr("settings.font_size", "Size:"))
-        if hasattr(self, 'line_height_label'):
-            self.line_height_label.setText(tr("settings.line_height", "Line height:"))
-        if hasattr(self, 'line_height_auto_btn'):
-            self.line_height_auto_btn.setText(tr("settings.line_height_auto", "Auto"))
-        if hasattr(self, 'color_btn'):
-            self.color_btn.setText(tr("settings.color_bg", "Choose Background Color"))
-        if hasattr(self, 'text_color_normal_btn'):
-            self.text_color_normal_btn.setText(tr("settings.color_normal", "Choose Text Color (Normal)"))
-        if hasattr(self, 'text_color_talking_btn'):
-            self.text_color_talking_btn.setText(tr("settings.color_talking", "Choose Text Color (Talking)"))
-        if hasattr(self, 'text_color_whisper_btn'):
-            self.text_color_whisper_btn.setText(tr("settings.color_whisper", "Choose Text Color (Whisper)"))
-        if hasattr(self, 'text_color_left_btn'):
-            self.text_color_left_btn.setText(tr("settings.color_left", "Choose Text Color (Left)"))
+        if hasattr(self, 'appearance_btn'):
+            self.appearance_btn.setText(tr("settings.btn_fonts_colors", "Fonts & Colors..."))
+        self._update_appearance_summary()
+        if getattr(self, 'appearance_dialog', None) is not None:
+            self.appearance_dialog.retranslate_ui()
         if hasattr(self, 'header_checkbox'):
             self.header_checkbox.setText(tr("settings.show_header", "Show Title Header (Logo + Text)"))
         if hasattr(self, 'three_dots_checkbox'):

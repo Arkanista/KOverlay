@@ -70,6 +70,17 @@ def load_config():
         "text_color_whisper": "#ff9900",
         "discord_show_status_icons": True,
         "discord_status_icons_position": "right",
+        "discord_watched_channels": [],
+        "discord_channel_order": [],
+        "discord_current_channel_first": True,
+        "discord_show_empty_channels": True,
+        "discord_last_guild_id": "",
+        "discord_channel_names_cache": {},
+        "discord_other_channel_font_size": 0,
+        "discord_other_channel_text_color": "#96ffffff",
+        "discord_channel_name_font_size": 0,
+        "discord_channel_name_color": "#ffffffff",
+        "discord_other_channel_name_color": "#d8ffffff",
         "tts_lowercase": True,
         "tts_replace_digits": True,
         "tts_digit_replacements": {
@@ -142,6 +153,51 @@ def load_config():
                 cfg["discord_show_status_icons"] = True
             if "discord_status_icons_position" not in cfg or cfg.get("discord_status_icons_position") not in ("left", "right"):
                 cfg["discord_status_icons_position"] = "right"
+            if not isinstance(cfg.get("discord_watched_channels"), list):
+                cfg["discord_watched_channels"] = []
+            else:
+                cfg["discord_watched_channels"] = [str(x) for x in cfg["discord_watched_channels"] if x is not None and str(x).strip()]
+            if not isinstance(cfg.get("discord_channel_order"), list):
+                cfg["discord_channel_order"] = []
+            else:
+                cfg["discord_channel_order"] = [str(x) for x in cfg["discord_channel_order"] if x is not None and str(x).strip()]
+            if not isinstance(cfg.get("discord_current_channel_first"), bool):
+                cfg["discord_current_channel_first"] = True
+            if not isinstance(cfg.get("discord_show_empty_channels"), bool):
+                cfg["discord_show_empty_channels"] = True
+            if not isinstance(cfg.get("discord_last_guild_id"), str):
+                cfg["discord_last_guild_id"] = str(cfg.get("discord_last_guild_id") or "")
+            if not isinstance(cfg.get("discord_channel_names_cache"), dict):
+                cfg["discord_channel_names_cache"] = {}
+            else:
+                clean_cache = {}
+                for k, v in cfg["discord_channel_names_cache"].items():
+                    if k is not None and isinstance(v, dict):
+                        clean_cache[str(k)] = {
+                            "name": str(v.get("name", "")),
+                            "guild_id": str(v.get("guild_id", "")),
+                        }
+                cfg["discord_channel_names_cache"] = clean_cache
+            for size_key in ("discord_other_channel_font_size", "discord_channel_name_font_size"):
+                raw_sz = cfg.get(size_key, 0)
+                try:
+                    sz = int(raw_sz) if raw_sz is not None else 0
+                except (ValueError, TypeError):
+                    sz = 0
+                if sz <= 0:
+                    cfg[size_key] = 0
+                else:
+                    cfg[size_key] = max(6, min(72, sz))
+            for col_key, col_default in (
+                ("discord_other_channel_text_color", "#96ffffff"),
+                ("discord_channel_name_color", "#ffffffff"),
+                ("discord_other_channel_name_color", "#d8ffffff"),
+            ):
+                val = cfg.get(col_key)
+                if not isinstance(val, str) or not val.strip():
+                    cfg[col_key] = col_default
+                else:
+                    cfg[col_key] = val.strip()
             if "tts_lowercase" not in cfg:
                 cfg["tts_lowercase"] = True
             if "tts_replace_digits" not in cfg:

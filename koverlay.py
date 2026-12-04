@@ -174,6 +174,10 @@ class MainApp:
 
         self.last_clients = []
         self.last_cid = None
+        self.discord_catalog = {}
+        self.discord_channels_state = None
+        self.discord_channels_dialog = None
+        self._last_discord_menu_refresh = 0.0
         
         self.tray = TrayIcon(
             initial_mute=self.cfg.get("tts_muted", False),
@@ -202,6 +206,10 @@ class MainApp:
         self.tray.overlay_toggled.connect(self.on_tray_overlay_toggled)
         self.tray.platform_changed.connect(self.on_platform_changed)
         self.tray.discord_reauthorize_requested.connect(self.reauthorize_discord)
+        self.tray.discord_channel_toggled.connect(self.on_discord_channel_toggled)
+        self.tray.discord_manage_channels_requested.connect(self.show_discord_channels_dialog)
+        self.tray.discord_refresh_channels_requested.connect(lambda: self.refresh_discord_channels(force=True))
+        self.tray.discord_channels_menu_opened.connect(lambda: self.refresh_discord_channels(force=False))
         self.tray.settings_requested.connect(self.show_settings)
         self.tray.quit_requested.connect(self.quit)
         
@@ -310,6 +318,10 @@ class MainApp:
         windows = []
         if hasattr(self, 'settings_dialog') and self.settings_dialog is not None:
             windows.append(self.settings_dialog)
+            if getattr(self.settings_dialog, 'appearance_dialog', None) is not None:
+                windows.append(self.settings_dialog.appearance_dialog)
+        if hasattr(self, 'discord_channels_dialog') and self.discord_channels_dialog is not None:
+            windows.append(self.discord_channels_dialog)
         import theme_manager
         theme_manager.check_and_update_theme(self.app, windows)
 
@@ -326,6 +338,7 @@ class MainApp:
         self.settings_dialog.config_changed.connect(self.on_settings_changed)
         self.settings_dialog.finished.connect(self.on_settings_closed)
         self.settings_dialog.reset_positions_requested.connect(self.reset_overlay_positions)
+        self.settings_dialog.discord_manage_channels_requested.connect(self.show_discord_channels_dialog)
         self.settings_dialog.setModal(False)
         self.settings_dialog.show()
 
@@ -503,9 +516,150 @@ class MainApp:
         has_token = bool(self.cfg.get("discord_access_token", ""))
         if hasattr(self, 'tray') and self.tray is not None:
             self.tray.set_discord_auth_status(has_token, is_discord)
+            self._refresh_tray_discord_channels()
         warn_msg = tr("overlay.discord_reauth_banner", "Discord: Re-authorize!") if (is_discord and not has_token) else None
         for overlay in self.overlays.values():
             overlay.set_auth_warning(warn_msg)
+
+    def _refresh_tray_discord_channels(self):
+        if not hasattr(self, 'tray') or self.tray is None:
+            return
+        authorized = bool(self.cfg.get("discord_access_token", ""))
+        cat = self.discord_catalog if isinstance(self.discord_catalog, dict) else {}
+        if not cat.get("channel_meta") and self.cfg.get("discord_channel_names_cache"):
+            cat = {
+                "guilds": cat.get("guilds", []),
+                "current_guild_id": cat.get("current_guild_id"),
+                "last_guild_id": self.cfg.get("discord_last_guild_id", ""),
+                "current_channel_id": cat.get("current_channel_id"),
+                "channels_by_guild": cat.get("channels_by_guild", {}),
+                "channel_meta": self.cfg.get("discord_channel_names_cache", {}),
+            }
+        self.tray.update_discord_channels(
+            cat,
+            self.cfg.get("discord_watched_channels", []),
+            self.cfg.get("discord_channel_order", []),
+            bool(self.cfg.get("discord_current_channel_first", True)),
+            authorized=authorized,
+        )
+
+    def on_discord_catalog_updated(self, catalog: dict):
+        self.discord_catalog = catalog if isinstance(catalog, dict) else {}
+        dirty = False
+        last_gid = self.discord_catalog.get("current_guild_id") or self.discord_catalog.get("last_guild_id") or ""
+        if last_gid and self.cfg.get("discord_last_guild_id") != str(last_gid):
+            self.cfg["discord_last_guild_id"] = str(last_gid)
+            dirty = True
+
+        cache = self.cfg.get("discord_channel_names_cache")
+        if not isinstance(cache, dict):
+            cache = {}
+            self.cfg["discord_channel_names_cache"] = cache
+            dirty = True
+
+        for cid, meta in (self.discord_catalog.get("channel_meta") or {}).items():
+            if not isinstance(meta, dict):
+                continue
+            cname = str(meta.get("name") or "").strip()
+            gid = str(meta.get("guild_id") or "")
+            if cname:
+                prev = cache.get(str(cid))
+                if not isinstance(prev, dict) or prev.get("name") != cname or prev.get("guild_id") != gid:
+                    cache[str(cid)] = {"name": cname, "guild_id": gid}
+                    dirty = True
+
+        if dirty:
+            self.save_config()
+
+        self._refresh_tray_discord_channels()
+        if getattr(self, 'discord_channels_dialog', None) is not None:
+            self.discord_channels_dialog.update_catalog(self.discord_catalog, self.cfg)
+
+    def on_discord_channels_state_updated(self, state: dict):
+        self.discord_channels_state = state
+        for overlay in self.overlays.values():
+            overlay.update_discord_channels_state(state)
+        if self.discord_catalog:
+            self._refresh_tray_discord_channels()
+
+    def on_discord_channel_toggled(self, cid: str, checked: bool):
+        cid = str(cid).strip()
+        if not cid:
+            return
+        watched = [str(x) for x in self.cfg.get("discord_watched_channels", []) if x is not None and str(x).strip()]
+        order = [str(x) for x in self.cfg.get("discord_channel_order", []) if x is not None and str(x).strip()]
+        if checked:
+            if cid not in watched:
+                watched.append(cid)
+            if cid not in order:
+                order.append(cid)
+        else:
+            watched = [x for x in watched if x != cid]
+
+        self.cfg["discord_watched_channels"] = watched
+        self.cfg["discord_channel_order"] = order
+        self.save_config()
+
+        if getattr(self, 'voice_backend', None) == "discord" and getattr(self, 'voice_thread', None) is not None:
+            if hasattr(self.voice_thread, 'set_watched_channels'):
+                self.voice_thread.set_watched_channels(watched)
+
+        self._refresh_tray_discord_channels()
+        for overlay in self.overlays.values():
+            overlay.update_discord_channels_state(self.discord_channels_state)
+
+    def refresh_discord_channels(self, force: bool = False):
+        now = time.time()
+        if not force and (now - getattr(self, '_last_discord_menu_refresh', 0.0) < 5.0):
+            return
+        self._last_discord_menu_refresh = now
+        if getattr(self, 'voice_backend', None) == "discord" and getattr(self, 'voice_thread', None) is not None:
+            if hasattr(self.voice_thread, 'request_refresh_all'):
+                self.voice_thread.request_refresh_all()
+
+    def on_discord_guild_selected(self, gid: str):
+        if getattr(self, 'voice_backend', None) == "discord" and getattr(self, 'voice_thread', None) is not None:
+            if hasattr(self.voice_thread, 'request_guild_channels'):
+                self.voice_thread.request_guild_channels(gid)
+
+    def show_discord_channels_dialog(self):
+        if getattr(self, 'discord_channels_dialog', None) is not None:
+            self.discord_channels_dialog.show()
+            self.discord_channels_dialog.raise_()
+            self.discord_channels_dialog.activateWindow()
+            return
+
+        from discord_channels_window import DiscordChannelsWindow
+        self.discord_channels_dialog = DiscordChannelsWindow(self.discord_catalog, self.cfg)
+        self.discord_channels_dialog.channels_config_saved.connect(self.on_discord_channels_config_saved)
+        self.discord_channels_dialog.guild_selected.connect(self.on_discord_guild_selected)
+        self.discord_channels_dialog.refresh_requested.connect(lambda: self.refresh_discord_channels(force=True))
+        self.discord_channels_dialog.closed.connect(self._on_discord_channels_dialog_closed)
+        self.discord_channels_dialog.show()
+
+        import theme_manager
+        theme_manager.apply_window_theme(self.discord_channels_dialog)
+
+        if not (self.discord_catalog or {}).get("channels_by_guild"):
+            self.refresh_discord_channels(force=True)
+
+    def _on_discord_channels_dialog_closed(self):
+        self.discord_channels_dialog = None
+
+    def on_discord_channels_config_saved(self, data: dict):
+        self.cfg["discord_watched_channels"] = list(data.get("watched_channels", []))
+        self.cfg["discord_channel_order"] = list(data.get("channel_order", []))
+        self.cfg["discord_current_channel_first"] = bool(data.get("current_channel_first", True))
+        self.cfg["discord_show_empty_channels"] = bool(data.get("show_empty_channels", True))
+        self.save_config()
+
+        if getattr(self, 'voice_backend', None) == "discord" and getattr(self, 'voice_thread', None) is not None:
+            if hasattr(self.voice_thread, 'set_watched_channels'):
+                self.voice_thread.set_watched_channels(self.cfg["discord_watched_channels"])
+
+        self._refresh_tray_discord_channels()
+        for overlay in self.overlays.values():
+            overlay.update_discord_channels_state(self.discord_channels_state)
 
     def _notify_discord_unauth(self, reason=None):
         from i18n import tr
@@ -604,6 +758,8 @@ class MainApp:
             self.voice_thread = None
 
         # Cleanly reset overlays and TTS queue when switching voice backend
+        self.discord_catalog = {}
+        self.discord_channels_state = None
         from tts_manager import get_tts_manager
         get_tts_manager().clear_queue()
         for overlay in self.overlays.values():
@@ -621,8 +777,12 @@ class MainApp:
             self.voice_thread = DiscordClientThread(
                 client_id=self.cfg.get("discord_client_id", "207646673902501888"),
                 access_token=token,
-                token_save_callback=self._on_discord_token_saved
+                token_save_callback=self._on_discord_token_saved,
+                watched_channels=self.cfg.get("discord_watched_channels", []),
+                last_guild_id=self.cfg.get("discord_last_guild_id", ""),
             )
+            self.voice_thread.channels_catalog_updated.connect(self.on_discord_catalog_updated)
+            self.voice_thread.discord_channels_state_updated.connect(self.on_discord_channels_state_updated)
         elif backend == "mumble":
             from mumble_client import MumbleClientThread
             self.voice_thread = MumbleClientThread(port=self.cfg.get("mumble_port", 25640))
@@ -697,6 +857,16 @@ class MainApp:
         self.on_voice_error(err_msg)
 
     def quit(self):
+        if getattr(self, 'discord_channels_dialog', None) is not None:
+            try:
+                self.discord_channels_dialog.close()
+            except Exception:
+                pass
+        if hasattr(self, 'tray') and self.tray is not None:
+            try:
+                self.tray.hide()
+            except Exception:
+                pass
         from tts_manager import get_tts_manager
         get_tts_manager().stop()
         from audio_ducking import get_voip_audio_monitor

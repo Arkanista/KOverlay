@@ -145,6 +145,24 @@ def render_discord_status_icon(icon_type: str, size_px: int, color_str: str) -> 
         ])
         p.drawPolygon(lens)
 
+    elif icon_type == "voice_channel":
+        # Flat speaker icon with sound waves for voice channel headers
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(c)
+        speaker = QPolygonF([
+            QPointF(3.0, 9.2),
+            QPointF(7.0, 9.2),
+            QPointF(12.2, 4.6),
+            QPointF(12.2, 19.4),
+            QPointF(7.0, 14.8),
+            QPointF(3.0, 14.8),
+        ])
+        p.drawPolygon(speaker)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(c, 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawArc(QRectF(13.0, 8.2, 4.4, 7.6), -60 * 16, 120 * 16)
+        p.drawArc(QRectF(14.5, 5.2, 6.8, 13.6), -55 * 16, 110 * 16)
+
     elif icon_type == "bot":
         # Flat robot head icon
         p.setPen(Qt.PenStyle.NoPen)
@@ -221,6 +239,13 @@ class UserRowWidget(QWidget):
         self.row_layout.addStretch()
         
         self._current_stylesheet = ""
+
+    def set_indent(self, px: int):
+        px = max(0, int(px))
+        if self.row_layout.contentsMargins().left() != px:
+            self.row_layout.setContentsMargins(px, 0, 0, 0)
+            self.row_layout.invalidate()
+            self.updateGeometry()
 
     def _apply_icon_position(self, position: str):
         pos = "left" if position == "left" else "right"
@@ -330,6 +355,84 @@ class UserRowWidget(QWidget):
     def styleSheet(self) -> str:
         return self._current_stylesheet
 
+
+class ChannelHeaderWidget(QWidget):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+
+        self.row_layout = QHBoxLayout(self)
+        self.row_layout.setContentsMargins(0, 0, 0, 1)
+        self.row_layout.setSpacing(5)
+        self.row_layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+
+        self.icon_label = QLabel(self)
+        self.icon_label.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.name_label = QLabel(self)
+        self.name_label.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.name_label.setAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
+
+        self.row_layout.addWidget(self.icon_label)
+        self.row_layout.addWidget(self.name_label)
+        self.row_layout.addStretch()
+
+        self._icon_px = 13
+        self._icon_color = "#d8ffffff"
+        self._text_color = "#d8ffffff"
+        self._top_margin = 0
+
+    def set_content(
+        self,
+        title: str,
+        color_str: str = "#d8ffffff",
+        is_current: bool = False,
+        top_margin: int = 0,
+        icon_color: str = None,
+    ):
+        top_m = max(0, int(top_margin))
+        if top_m != self._top_margin:
+            self._top_margin = top_m
+            self.row_layout.setContentsMargins(0, top_m, 0, 1)
+
+        self.name_label.setText(title)
+        self._text_color = color_str or "#d8ffffff"
+        self._icon_color = icon_color or self._text_color
+        self.name_label.setStyleSheet(
+            f"color: {self._text_color}; background-color: transparent; border: none;"
+        )
+        pm = render_discord_status_icon("voice_channel", self._icon_px, self._icon_color)
+        self.icon_label.setPixmap(pm)
+        self.icon_label.setFixedSize(self._icon_px, self._icon_px)
+
+        self.row_layout.invalidate()
+        self.updateGeometry()
+
+    def setFont(self, font: QFont):
+        super().setFont(font)
+        hdr_font = QFont(font)
+        hdr_font.setBold(True)
+        self.name_label.setFont(hdr_font)
+        fm = QFontMetrics(hdr_font)
+        new_px = max(11, int(round(fm.height() * 0.80)))
+        if new_px != self._icon_px:
+            self._icon_px = new_px
+            pm = render_discord_status_icon("voice_channel", self._icon_px, self._icon_color)
+            self.icon_label.setPixmap(pm)
+            self.icon_label.setFixedSize(self._icon_px, self._icon_px)
+        self.row_layout.invalidate()
+        self.updateGeometry()
+
+
+def _dim_color_alpha(color_str: str, factor: float = 0.55) -> str:
+    c = QColor(color_str)
+    if not c.isValid():
+        c = QColor("#d8ffffff")
+    c.setAlpha(max(25, min(255, int(round(c.alpha() * factor)))))
+    return c.name(QColor.NameFormat.HexArgb)
+
 class OverlayWindow(QWidget):
     blink_finished = pyqtSignal()
 
@@ -350,6 +453,7 @@ class OverlayWindow(QWidget):
         self.user_status_icons = {}
         self.last_clients = []
         self.is_initial_snapshot = True
+        self.discord_channels_state = None
         
         # Give this widget an object name to apply styles exclusively
         self.setObjectName("OverlayWindowMain")
@@ -439,6 +543,8 @@ class OverlayWindow(QWidget):
         self.layout.addLayout(self.users_container)
         
         self.labels = {}
+        self.channel_headers = {}
+        self.extra_channel_labels = {}
         
         self.blink_timer = QTimer(self)
         self.blink_timer.timeout.connect(self._on_blink_tick)
@@ -901,11 +1007,25 @@ class OverlayWindow(QWidget):
                 if "transparent" in lbl.styleSheet():
                     pass # We will let update_clients handle the color toggle
 
+        header_font, _hdr_h, other_font, other_row_height, _c1, _c2, _c3 = self._get_discord_multichannel_styles(
+            font_family, font_size, cfg_line_height
+        )
+        for hdr in self.channel_headers.values():
+            hdr.setFont(header_font)
+        for lbl in self.extra_channel_labels.values():
+            lbl.setFont(other_font)
+            lbl.setFixedHeight(other_row_height)
             
         # Update width & geometry settings
         self.layout.setSizeConstraint(QVBoxLayout.SizeConstraint.SetNoConstraint)
         
-        if hasattr(self, 'last_clients') and (self.last_clients or self.user_history):
+        if hasattr(self, 'last_clients') and (
+            self.last_clients
+            or self.user_history
+            or self.channel_headers
+            or self.extra_channel_labels
+            or self.discord_channels_state
+        ):
             self.update_clients(self.last_clients, getattr(self, 'current_cid', None))
         else:
             self._update_overlay_geometry()
@@ -921,6 +1041,12 @@ class OverlayWindow(QWidget):
         self.setMaximumSize(16777215, 16777215)
 
         for lbl in self.labels.values():
+            lbl.row_layout.invalidate()
+            lbl.updateGeometry()
+        for hdr in self.channel_headers.values():
+            hdr.row_layout.invalidate()
+            hdr.updateGeometry()
+        for lbl in self.extra_channel_labels.values():
             lbl.row_layout.invalidate()
             lbl.updateGeometry()
         if self.header_widget.layout() is not None:
@@ -971,8 +1097,43 @@ class OverlayWindow(QWidget):
         self.setFixedSize(target_w, target_h)
         self.update()
 
-    def reset_voice_state(self):
-        """Cleanly resets all user history, labels, and state without triggering leave/join events or TTS."""
+    def _get_discord_multichannel_styles(self, font_family: str, font_size: int, cfg_line_height: int):
+        cfg_ch_name_size = int(self.config.get("discord_channel_name_font_size", 0) or 0)
+        header_font_size = cfg_ch_name_size if cfg_ch_name_size > 0 else max(8, int(font_size) - 1)
+        header_font = QFont(font_family, header_font_size, QFont.Weight.Bold)
+        header_fm = QFontMetrics(header_font)
+        header_row_height = max(header_fm.lineSpacing(), 12)
+
+        cfg_other_size = int(self.config.get("discord_other_channel_font_size", 0) or 0)
+        other_font_size = cfg_other_size if cfg_other_size > 0 else int(font_size)
+        other_font = QFont(font_family, other_font_size, QFont.Weight.Bold)
+        other_fm = QFontMetrics(other_font)
+        other_row_height = (
+            cfg_line_height if (cfg_line_height and cfg_line_height > 0) else max(other_fm.lineSpacing(), 12)
+        )
+
+        col_ch_cur = str(self.config.get("discord_channel_name_color", "#ffffffff") or "#ffffffff")
+        if col_ch_cur.startswith("rgba"):
+            col_ch_cur = "#ffffffff"
+        col_ch_other = str(self.config.get("discord_other_channel_name_color", "#d8ffffff") or "#d8ffffff")
+        if col_ch_other.startswith("rgba"):
+            col_ch_other = "#d8ffffff"
+        col_other_users = str(self.config.get("discord_other_channel_text_color", "#96ffffff") or "#96ffffff")
+        if col_other_users.startswith("rgba"):
+            col_other_users = "#96ffffff"
+
+        return header_font, header_row_height, other_font, other_row_height, col_ch_cur, col_ch_other, col_other_users
+
+    def _clear_widget_map(self, widget_map: dict):
+        for w in list(widget_map.values()):
+            self.users_container.removeWidget(w)
+            w.hide()
+            w.setParent(None)
+            w.deleteLater()
+        widget_map.clear()
+
+    def _clear_current_channel_state(self):
+        """Resets current-channel user history & labels while preserving extra Discord watched channels."""
         self.user_history.clear()
         self.last_talk_time.clear()
         self.talking_now.clear()
@@ -982,16 +1143,16 @@ class OverlayWindow(QWidget):
         self.last_clients = []
         self.current_cid = None
         self.is_initial_snapshot = True
-
-        for name, lbl in list(self.labels.items()):
-            self.users_container.removeWidget(lbl)
-            lbl.hide()
-            lbl.setParent(None)
-            lbl.deleteLater()
-        self.labels.clear()
-
+        self._clear_widget_map(self.labels)
         if hasattr(self, 'fade_timer') and self.fade_timer.isActive():
             self.fade_timer.stop()
+
+    def reset_voice_state(self):
+        """Cleanly resets all user history, labels, and state without triggering leave/join events or TTS."""
+        self.discord_channels_state = None
+        self._clear_current_channel_state()
+        self._clear_widget_map(self.channel_headers)
+        self._clear_widget_map(self.extra_channel_labels)
 
         if getattr(self, "is_primary", False):
             try:
@@ -1001,6 +1162,117 @@ class OverlayWindow(QWidget):
                 pass
 
         self._update_overlay_geometry()
+
+    def update_discord_channels_state(self, state):
+        self.discord_channels_state = state
+        self.update_clients()
+
+    @staticmethod
+    def _is_valid_display_name(name: str) -> bool:
+        s = (name or "").strip()
+        return bool(s and not re.match(r"^[Uu]ser_\d+$", s) and s.lower() != "unknown")
+
+    def _compute_discord_display_sections(self, current_cid):
+        if self.config.get("voice_backend", "ts3") != "discord":
+            return False, []
+
+        raw_watched = self.config.get("discord_watched_channels", [])
+        watched_ids = []
+        seen_w = set()
+        for x in raw_watched:
+            if x is None:
+                continue
+            sx = str(x).strip()
+            if sx and sx not in seen_w:
+                seen_w.add(sx)
+                watched_ids.append(sx)
+
+        if not watched_ids:
+            return False, []
+
+        current_cid_str = str(current_cid).strip() if (current_cid is not None and str(current_cid).strip() != "") else None
+        candidate_cids = list(watched_ids)
+        # Always show the channel the user is currently in, even if excluded/unchecked
+        if current_cid_str and current_cid_str not in seen_w:
+            candidate_cids.append(current_cid_str)
+
+        state = self.discord_channels_state if isinstance(self.discord_channels_state, dict) else {}
+        state_channels = state.get("channels") if isinstance(state.get("channels"), dict) else {}
+        cache = self.config.get("discord_channel_names_cache", {})
+        if not isinstance(cache, dict):
+            cache = {}
+
+        def _get_ch_name(cid: str) -> str:
+            sc = state_channels.get(cid)
+            if isinstance(sc, dict) and sc.get("name"):
+                return str(sc["name"])
+            if cid == current_cid_str and state.get("current_channel_name"):
+                return str(state.get("current_channel_name"))
+            cached = cache.get(cid)
+            if isinstance(cached, dict) and cached.get("name"):
+                return str(cached["name"])
+            return f"Channel {cid}"
+
+        order_list = [str(x) for x in self.config.get("discord_channel_order", []) if x is not None and str(x).strip()]
+        order_rank = {cid: idx for idx, cid in enumerate(order_list)}
+        watched_rank = {cid: idx for idx, cid in enumerate(watched_ids)}
+        current_first = bool(self.config.get("discord_current_channel_first", True))
+
+        if current_first and current_cid_str and current_cid_str in candidate_cids:
+            others = [c for c in candidate_cids if c != current_cid_str]
+            others.sort(key=lambda c: (order_rank.get(c, 10**6), watched_rank.get(c, 10**6), _get_ch_name(c).lower()))
+            ordered_cids = [current_cid_str] + others
+        else:
+            ordered_cids = sorted(
+                candidate_cids,
+                key=lambda c: (
+                    0 if (not current_first and c == current_cid_str and c not in order_rank) else 1,
+                    order_rank.get(c, 10**6),
+                    watched_rank.get(c, 10**6),
+                    _get_ch_name(c).lower(),
+                ),
+            )
+
+        from config import clean_nickname
+        show_empty = bool(self.config.get("discord_show_empty_channels", True))
+        limit_enabled = bool(self.config.get("limit_users_enabled", False))
+        limit_count = 0
+        if limit_enabled:
+            try:
+                limit_count = int(str(self.config.get("limit_users_count", "10")).strip())
+            except ValueError:
+                limit_count = 0
+
+        sections = []
+        for cid in ordered_cids:
+            is_cur = bool(current_cid_str and cid == current_cid_str)
+            ch_name = _get_ch_name(cid)
+            if is_cur:
+                sections.append({
+                    "id": cid,
+                    "name": ch_name,
+                    "is_current": True,
+                    "members": [],
+                })
+            else:
+                raw_members = (state_channels.get(cid) or {}).get("members", [])
+                clean_members = [
+                    m for m in raw_members
+                    if isinstance(m, dict) and self._is_valid_display_name(m.get("name", ""))
+                ]
+                clean_members.sort(key=lambda m: clean_nickname(m["name"], self.config).lower())
+                if limit_enabled and limit_count > 0:
+                    clean_members = clean_members[:limit_count]
+                if not clean_members and not show_empty:
+                    continue
+                sections.append({
+                    "id": cid,
+                    "name": ch_name,
+                    "is_current": False,
+                    "members": clean_members,
+                })
+
+        return True, sections
 
     def set_auth_warning(self, message: str | None):
         """Shows or hides an in-overlay warning banner with a monochrome warning icon."""
@@ -1029,127 +1301,123 @@ class OverlayWindow(QWidget):
             my_cid = getattr(self, 'current_cid', None)
 
         # Filter out unknown/placeholder/User_XX names so they are never displayed or announced
-        clean_clients = []
-        for c in clients:
-            name = (c.get("name") or "").strip()
-            if not name or re.match(r"^[Uu]ser_\d+$", name) or name.lower() == "unknown":
-                continue
-            clean_clients.append(c)
+        clean_clients = [
+            c for c in clients
+            if self._is_valid_display_name(c.get("name", ""))
+        ]
         clients = clean_clients
 
+        is_multi, sections = self._compute_discord_display_sections(my_cid)
+        has_current = bool(clients and my_cid is not None and my_cid != "")
+
         # If disconnected from voice / not in any channel / empty channel
-        if not clients or my_cid is None or my_cid == "":
-            self.reset_voice_state()
-            return
+        if not has_current:
+            if not is_multi or not sections:
+                self.reset_voice_state()
+                return
+            self._clear_current_channel_state()
 
-        self.last_clients = clients
-        import time
-        current_time = time.time()
+        font_family = self.config.get("font_family", "Sans Serif")
+        font_size = self.config.get("font_size", 11)
+        cfg_line_height = self.config.get("line_height", 0)
+        overlay_font = QFont(font_family, font_size, QFont.Weight.Bold)
+        fm = QFontMetrics(overlay_font)
+        row_height = cfg_line_height if (cfg_line_height and cfg_line_height > 0) else max(fm.lineSpacing(), 12)
 
-        # Purge any previously stored invalid placeholder users from history
-        for k in list(self.user_history.keys()):
-            if not k or re.match(r"^[Uu]ser_\d+$", k) or k.lower() == "unknown":
-                self.user_history.pop(k, None)
-                self.last_talk_time.pop(k, None)
-                self.talking_now.pop(k, None)
-                self.whisper_now.pop(k, None)
-                self.last_talk_was_whisper.pop(k, None)
-                self.user_status_icons.pop(k, None)
-        
-        history_enabled = self.config.get("history_enabled", False)
-        history_duration = self.config.get("history_duration", 60)
-        fade_duration = float(self.config.get("speaker_fade_duration", 5))
+        col_normal = self.config.get('text_color_normal', '#96ffffff')
+        if col_normal.startswith('rgba'): col_normal = '#96ffffff'
+        col_talking = self.config.get('text_color_talking', '#00FFCC')
+        if col_talking.startswith('rgba'): col_talking = '#00FFCC'
+        col_whisper = self.config.get('text_color_whisper', '#ff9900')
+        if col_whisper.startswith('rgba'): col_whisper = '#ff9900'
+        col_left = self.config.get('text_color_left', '#808080')
+        if col_left.startswith('rgba'): col_left = '#808080'
+
         show_discord_icons = bool(self.config.get("discord_show_status_icons", True))
         discord_icon_pos = self.config.get("discord_status_icons_position", "right")
         if discord_icon_pos not in ("left", "right"):
             discord_icon_pos = "right"
-        
-        changed_channel = False
-        prev_cid = getattr(self, 'current_cid', None)
-        if my_cid is not None and prev_cid is not None and prev_cid != my_cid:
-            self.user_history.clear()
-            self.last_talk_time.clear()
-            self.talking_now.clear()
-            self.whisper_now.clear()
-            self.last_talk_was_whisper.clear()
-            self.user_status_icons.clear()
-            changed_channel = True
-        if my_cid is not None:
-            self.current_cid = my_cid
 
-        # Separate channel members from cross-channel (external) whisperers
-        channel_clients = [c for c in clients if not c.get("external", False)]
-        external_clients = [c for c in clients if c.get("external", False)]
-        active_channel_names = {c["name"] for c in channel_clients}
-        active_names = {c["name"] for c in clients}
-        self_names = {c["name"] for c in clients if c.get("is_self", False)}
+        from config import clean_nickname
 
-        # Track talking & whisper states, status icons, and timestamps
-        for name in list(self.talking_now.keys()):
-            if name not in active_names:
-                self.talking_now[name] = False
-                self.whisper_now[name] = False
+        display_names = []
+        if has_current:
+            self.last_clients = clients
+            current_time = time.time()
 
-        for c in clients:
-            c_name = c["name"]
-            is_talking = bool(c.get("talking", False))
-            is_external = bool(c.get("external", False))
-            is_whisper = is_talking and (bool(c.get("whisper", False)) or is_external)
-            self.talking_now[c_name] = is_talking
-            self.whisper_now[c_name] = is_whisper
-            if show_discord_icons and c.get("status_icons"):
-                self.user_status_icons[c_name] = list(c.get("status_icons", []))
-            else:
-                self.user_status_icons[c_name] = []
-            if is_talking:
-                self.last_talk_time[c_name] = current_time
-                self.last_talk_was_whisper[c_name] = is_whisper
+            # Purge any previously stored invalid placeholder users from history
+            for k in list(self.user_history.keys()):
+                if not self._is_valid_display_name(k):
+                    self.user_history.pop(k, None)
+                    self.last_talk_time.pop(k, None)
+                    self.talking_now.pop(k, None)
+                    self.whisper_now.pop(k, None)
+                    self.last_talk_was_whisper.pop(k, None)
+                    self.user_status_icons.pop(k, None)
 
-        prev_external = {
-            name: data for name, data in self.user_history.items()
-            if data.get("external", False)
-        }
-        
-        was_empty = not any(not d.get("external", False) for d in self.user_history.values())
-        is_initial = getattr(self, 'is_initial_snapshot', False) or was_empty or changed_channel
-        if channel_clients:
-            self.is_initial_snapshot = False
+            history_enabled = self.config.get("history_enabled", False)
+            history_duration = self.config.get("history_duration", 60)
+            fade_duration = float(self.config.get("speaker_fade_duration", 5))
 
-        # Update user history for local channel members
-        if history_enabled:
-            # Mark new users
-            for c in channel_clients:
-                name = c["name"]
-                is_self_user = bool(c.get("is_self", False)) or (name in self_names)
-                if name not in self.user_history or self.user_history[name].get("external", False):
-                    # User wasn't in our channel before, they joined now (join_time = 0 on initial snapshot/channel switch or self so no '🡅')
-                    join_time = 0 if (is_initial or is_self_user) else current_time
-                    self.user_history[name] = {
-                        "join_time": join_time,
-                        "leave_time": None,
-                        "external": False,
-                        "is_self": is_self_user,
-                    }
-                    
-                    if not is_initial and not is_self_user and self.config.get("tts_enabled", False) and not self.config.get("tts_muted", False) and getattr(self, "is_primary", False):
-                        if self.config.get("tts_join_enabled", True):
-                            template = self.config.get("tts_join_text", "%NICK joined")
-                            from tts_manager import get_tts_manager, prepare_tts_nickname
-                            spoken_name = prepare_tts_nickname(name, self.config)
-                            text = template.replace("%NICK", spoken_name)
-                            delay = self.config.get("tts_delay_ms", 0) / 1000.0
-                            voice = self.config.get("tts_voice", "en-US-AriaNeural")
-                            rate = self.config.get("tts_rate", "+0%")
-                            vol = self.config.get("tts_volume", 80)
-                            from tts_manager import get_tts_manager
-                            get_tts_manager().enqueue(text, voice=voice, volume=vol, delay=delay, rate=rate)
+            changed_channel = False
+            prev_cid = getattr(self, 'current_cid', None)
+            if my_cid is not None and prev_cid is not None and prev_cid != my_cid:
+                self.user_history.clear()
+                self.last_talk_time.clear()
+                self.talking_now.clear()
+                self.whisper_now.clear()
+                self.last_talk_was_whisper.clear()
+                self.user_status_icons.clear()
+                changed_channel = True
+            if my_cid is not None:
+                self.current_cid = my_cid
+
+            # Separate channel members from cross-channel (external) whisperers
+            channel_clients = [c for c in clients if not c.get("external", False)]
+            external_clients = [c for c in clients if c.get("external", False)]
+            active_channel_names = {c["name"] for c in channel_clients}
+            active_names = {c["name"] for c in clients}
+            self_names = {c["name"] for c in clients if c.get("is_self", False)}
+
+            # Track talking & whisper states, status icons, and timestamps
+            for name in list(self.talking_now.keys()):
+                if name not in active_names:
+                    self.talking_now[name] = False
+                    self.whisper_now[name] = False
+
+            for c in clients:
+                c_name = c["name"]
+                is_talking = bool(c.get("talking", False))
+                is_external = bool(c.get("external", False))
+                is_whisper = is_talking and (bool(c.get("whisper", False)) or is_external)
+                self.talking_now[c_name] = is_talking
+                self.whisper_now[c_name] = is_whisper
+                if show_discord_icons and c.get("status_icons"):
+                    self.user_status_icons[c_name] = list(c.get("status_icons", []))
                 else:
-                    if is_self_user:
-                        self.user_history[name]["is_self"] = True
-                        self.user_history[name]["join_time"] = 0
-                    # User is known, if they previously left, they are back
-                    if self.user_history[name]["leave_time"] is not None:
-                        # Re-joined! We update join_time and clear leave_time
+                    self.user_status_icons[c_name] = []
+                if is_talking:
+                    self.last_talk_time[c_name] = current_time
+                    self.last_talk_was_whisper[c_name] = is_whisper
+
+            prev_external = {
+                name: data for name, data in self.user_history.items()
+                if data.get("external", False)
+            }
+
+            was_empty = not any(not d.get("external", False) for d in self.user_history.values())
+            is_initial = getattr(self, 'is_initial_snapshot', False) or was_empty or changed_channel
+            if channel_clients:
+                self.is_initial_snapshot = False
+
+            # Update user history for local channel members
+            if history_enabled:
+                # Mark new users
+                for c in channel_clients:
+                    name = c["name"]
+                    is_self_user = bool(c.get("is_self", False)) or (name in self_names)
+                    if name not in self.user_history or self.user_history[name].get("external", False):
+                        # User wasn't in our channel before, they joined now (join_time = 0 on initial snapshot/channel switch or self so no '🡅')
                         join_time = 0 if (is_initial or is_self_user) else current_time
                         self.user_history[name] = {
                             "join_time": join_time,
@@ -1157,7 +1425,7 @@ class OverlayWindow(QWidget):
                             "external": False,
                             "is_self": is_self_user,
                         }
-                        
+
                         if not is_initial and not is_self_user and self.config.get("tts_enabled", False) and not self.config.get("tts_muted", False) and getattr(self, "is_primary", False):
                             if self.config.get("tts_join_enabled", True):
                                 template = self.config.get("tts_join_text", "%NICK joined")
@@ -1168,31 +1436,25 @@ class OverlayWindow(QWidget):
                                 voice = self.config.get("tts_voice", "en-US-AriaNeural")
                                 rate = self.config.get("tts_rate", "+0%")
                                 vol = self.config.get("tts_volume", 80)
-                                from tts_manager import get_tts_manager
                                 get_tts_manager().enqueue(text, voice=voice, volume=vol, delay=delay, rate=rate)
-            
-            # Mark channel users who left (only when not in an initial snapshot or channel switch)
-            if not is_initial:
-                for name, data in list(self.user_history.items()):
-                    if data.get("external", False):
-                        continue
-                    if name not in active_channel_names:
-                        if data.get("is_self", False) or (name in self_names):
-                            # Never show leave history or announce leave TTS for the local user
-                            del self.user_history[name]
-                            self.last_talk_time.pop(name, None)
-                            self.talking_now.pop(name, None)
-                            self.whisper_now.pop(name, None)
-                            self.last_talk_was_whisper.pop(name, None)
-                            self.user_status_icons.pop(name, None)
-                            continue
-                        if data["leave_time"] is None:
-                            # User just left
-                            data["leave_time"] = current_time
-                            
-                            if self.config.get("tts_enabled", False) and not self.config.get("tts_muted", False) and getattr(self, "is_primary", False):
-                                if self.config.get("tts_leave_enabled", False):
-                                    template = self.config.get("tts_leave_text", "%NICK left")
+                    else:
+                        if is_self_user:
+                            self.user_history[name]["is_self"] = True
+                            self.user_history[name]["join_time"] = 0
+                        # User is known, if they previously left, they are back
+                        if self.user_history[name]["leave_time"] is not None:
+                            # Re-joined! We update join_time and clear leave_time
+                            join_time = 0 if (is_initial or is_self_user) else current_time
+                            self.user_history[name] = {
+                                "join_time": join_time,
+                                "leave_time": None,
+                                "external": False,
+                                "is_self": is_self_user,
+                            }
+
+                            if not is_initial and not is_self_user and self.config.get("tts_enabled", False) and not self.config.get("tts_muted", False) and getattr(self, "is_primary", False):
+                                if self.config.get("tts_join_enabled", True):
+                                    template = self.config.get("tts_join_text", "%NICK joined")
                                     from tts_manager import get_tts_manager, prepare_tts_nickname
                                     spoken_name = prepare_tts_nickname(name, self.config)
                                     text = template.replace("%NICK", spoken_name)
@@ -1200,210 +1462,295 @@ class OverlayWindow(QWidget):
                                     voice = self.config.get("tts_voice", "en-US-AriaNeural")
                                     rate = self.config.get("tts_rate", "+0%")
                                     vol = self.config.get("tts_volume", 80)
-                                    from tts_manager import get_tts_manager
                                     get_tts_manager().enqueue(text, voice=voice, volume=vol, delay=delay, rate=rate)
-                        elif current_time - data["leave_time"] > history_duration:
-                            # User left longer than history_duration, remove from history
-                            del self.user_history[name]
-                            self.last_talk_time.pop(name, None)
-                            self.talking_now.pop(name, None)
-                            self.whisper_now.pop(name, None)
-                            self.last_talk_was_whisper.pop(name, None)
-                            self.user_status_icons.pop(name, None)
-        else:
-            # History disabled, match active channel clients + preserve fading external whisperers
-            self.user_history = {}
-            for c in channel_clients:
-                self.user_history[c["name"]] = {
-                    "join_time": 0,
-                    "leave_time": None,
-                    "external": False,
-                    "is_self": bool(c.get("is_self", False)),
-                }
-            for name, data in prev_external.items():
-                if name not in active_channel_names:
-                    self.user_history[name] = data
 
-        # Add active cross-channel (external) whisperers
-        for c in external_clients:
-            name = c["name"]
-            if name in active_channel_names:
-                continue
-            if c.get("talking", False):
-                self.user_history[name] = {"join_time": 0, "leave_time": None, "external": True, "is_self": False}
+                # Mark channel users who left (only when not in an initial snapshot or channel switch)
+                if not is_initial:
+                    for name, data in list(self.user_history.items()):
+                        if data.get("external", False):
+                            continue
+                        if name not in active_channel_names:
+                            if data.get("is_self", False) or (name in self_names):
+                                # Never show leave history or announce leave TTS for the local user
+                                del self.user_history[name]
+                                self.last_talk_time.pop(name, None)
+                                self.talking_now.pop(name, None)
+                                self.whisper_now.pop(name, None)
+                                self.last_talk_was_whisper.pop(name, None)
+                                self.user_status_icons.pop(name, None)
+                                continue
+                            if data["leave_time"] is None:
+                                # User just left
+                                data["leave_time"] = current_time
 
-        # Prune external whisperers who stopped whispering and finished speaker_fade_duration
-        for name, data in list(self.user_history.items()):
-            if not data.get("external", False):
-                continue
-            if self.talking_now.get(name, False):
-                continue
-            last_talk = self.last_talk_time.get(name, 0)
-            elapsed = current_time - last_talk
-            if fade_duration <= 0 or last_talk <= 0 or elapsed >= fade_duration:
-                self.user_history.pop(name, None)
-                self.last_talk_time.pop(name, None)
-                self.talking_now.pop(name, None)
-                self.whisper_now.pop(name, None)
-                self.last_talk_was_whisper.pop(name, None)
-                self.user_status_icons.pop(name, None)
+                                if self.config.get("tts_enabled", False) and not self.config.get("tts_muted", False) and getattr(self, "is_primary", False):
+                                    if self.config.get("tts_leave_enabled", False):
+                                        template = self.config.get("tts_leave_text", "%NICK left")
+                                        from tts_manager import get_tts_manager, prepare_tts_nickname
+                                        spoken_name = prepare_tts_nickname(name, self.config)
+                                        text = template.replace("%NICK", spoken_name)
+                                        delay = self.config.get("tts_delay_ms", 0) / 1000.0
+                                        voice = self.config.get("tts_voice", "en-US-AriaNeural")
+                                        rate = self.config.get("tts_rate", "+0%")
+                                        vol = self.config.get("tts_volume", 80)
+                                        get_tts_manager().enqueue(text, voice=voice, volume=vol, delay=delay, rate=rate)
+                            elif current_time - data["leave_time"] > history_duration:
+                                # User left longer than history_duration, remove from history
+                                del self.user_history[name]
+                                self.last_talk_time.pop(name, None)
+                                self.talking_now.pop(name, None)
+                                self.whisper_now.pop(name, None)
+                                self.last_talk_was_whisper.pop(name, None)
+                                self.user_status_icons.pop(name, None)
+            else:
+                # History disabled, match active channel clients + preserve fading external whisperers
+                self.user_history = {}
+                for c in channel_clients:
+                    self.user_history[c["name"]] = {
+                        "join_time": 0,
+                        "leave_time": None,
+                        "external": False,
+                        "is_self": bool(c.get("is_self", False)),
+                    }
+                for name, data in prev_external.items():
+                    if name not in active_channel_names:
+                        self.user_history[name] = data
 
-        font_family = self.config.get("font_family", "Sans Serif")
-        font_size = self.config.get("font_size", 11)
-        cfg_line_height = self.config.get("line_height", 0)
-        overlay_font = QFont(font_family, font_size, QFont.Weight.Bold)
-        fm = QFontMetrics(overlay_font)
-        row_height = cfg_line_height if (cfg_line_height and cfg_line_height > 0) else max(fm.lineSpacing(), 12)
-        
-        col_normal = self.config.get('text_color_normal', '#96ffffff')
-        if col_normal.startswith('rgba'): col_normal = '#96ffffff'
-        col_talking = self.config.get('text_color_talking', '#00FFCC')
-        if col_talking.startswith('rgba'): col_talking = '#00FFCC'
-        col_whisper = self.config.get('text_color_whisper', '#ff9900')
-        if col_whisper.startswith('rgba'): col_whisper = '#ff9900'
-        col_left = self.config.get('text_color_left', '#808080')
-        if col_left.startswith('rgba'): col_left = '#808080'
+            # Add active cross-channel (external) whisperers
+            for c in external_clients:
+                name = c["name"]
+                if name in active_channel_names:
+                    continue
+                if c.get("talking", False):
+                    self.user_history[name] = {"join_time": 0, "leave_time": None, "external": True, "is_self": False}
 
-        from config import clean_nickname
-
-        sort_mode = self.config.get("sort_order")
-        if not sort_mode or sort_mode == "voice":
-            sort_mode = "recent_speakers" if self.config.get("recent_speakers_first", False) else "alphabetical_fading_top"
-
-        # Build ordered list of names to display
-        display_names = list(self.user_history.keys())
-            
-        # We need to sort: active first, then left users always at the bottom
-        def sort_key(name):
-            data = self.user_history.get(name, {})
-            is_left = data.get("leave_time") is not None
-            cleaned = clean_nickname(name, self.config).lower()
-
-            # Rule: Always place users who left the channel at the bottom
-            if is_left:
-                leave_t = data.get("leave_time", 0) or 0
-                return (99, -leave_t, cleaned)
-
-            if sort_mode == "recent_speakers":
-                # Speaking order: most recent on top
+            # Prune external whisperers who stopped whispering and finished speaker_fade_duration
+            for name, data in list(self.user_history.items()):
+                if not data.get("external", False):
+                    continue
+                if self.talking_now.get(name, False):
+                    continue
                 last_talk = self.last_talk_time.get(name, 0)
-                if last_talk > 0:
-                    return (0, -last_talk, cleaned)
-                else:
-                    return (1, cleaned)
+                elapsed = current_time - last_talk
+                if fade_duration <= 0 or last_talk <= 0 or elapsed >= fade_duration:
+                    self.user_history.pop(name, None)
+                    self.last_talk_time.pop(name, None)
+                    self.talking_now.pop(name, None)
+                    self.whisper_now.pop(name, None)
+                    self.last_talk_was_whisper.pop(name, None)
+                    self.user_status_icons.pop(name, None)
 
-            elif sort_mode == "alphabetical":
-                # Alphabetical: speakers stay in-place within the list
+            sort_mode = self.config.get("sort_order")
+            if not sort_mode or sort_mode == "voice":
+                sort_mode = "recent_speakers" if self.config.get("recent_speakers_first", False) else "alphabetical_fading_top"
+
+            # Build ordered list of names to display
+            display_names = list(self.user_history.keys())
+
+            # We need to sort: active first, then left users always at the bottom
+            def sort_key(name):
+                data = self.user_history.get(name, {})
+                is_left = data.get("leave_time") is not None
+                cleaned = clean_nickname(name, self.config).lower()
+
+                # Rule: Always place users who left the channel at the bottom
+                if is_left:
+                    leave_t = data.get("leave_time", 0) or 0
+                    return (99, -leave_t, cleaned)
+
+                if sort_mode == "recent_speakers":
+                    # Speaking order: most recent on top
+                    last_talk = self.last_talk_time.get(name, 0)
+                    if last_talk > 0:
+                        return (0, -last_talk, cleaned)
+                    else:
+                        return (1, cleaned)
+
+                elif sort_mode == "alphabetical":
+                    # Alphabetical: speakers stay in-place within the list
+                    return (0, cleaned)
+
+                elif sort_mode == "alphabetical_fading_top":
+                    # Alphabetical: recent speakers on top while talking or fading, then fall back alphabetically
+                    is_talking = self.talking_now.get(name, False)
+                    last_talk = self.last_talk_time.get(name, 0)
+                    elapsed = current_time - last_talk if last_talk > 0 else 999999
+                    is_recent_fading = is_talking or (fade_duration > 0 and last_talk > 0 and elapsed < fade_duration)
+
+                    if is_recent_fading:
+                        return (0, -last_talk, cleaned)
+                    else:
+                        return (1, cleaned)
+
                 return (0, cleaned)
 
-            elif sort_mode == "alphabetical_fading_top":
-                # Alphabetical: recent speakers on top while talking or fading, then fall back alphabetically
-                is_talking = self.talking_now.get(name, False)
+            display_names.sort(key=sort_key)
+
+            # Separate active and left users so list limit only trims active users
+            active_display_names = [n for n in display_names if self.user_history[n]["leave_time"] is None]
+            left_display_names = [n for n in display_names if self.user_history[n]["leave_time"] is not None]
+
+            # Limit user list if enabled (trims active users, users who left are always preserved at the bottom)
+            if self.config.get("limit_users_enabled", False):
+                try:
+                    limit_count = int(str(self.config.get("limit_users_count", "10")).strip())
+                    if limit_count > 0:
+                        active_display_names = active_display_names[:limit_count]
+                except ValueError:
+                    pass
+
+            display_names = active_display_names + left_display_names
+
+            # Remove old labels not in display_names
+            to_remove = []
+            for name, lbl in self.labels.items():
+                if name not in display_names:
+                    self.users_container.removeWidget(lbl)
+                    lbl.hide()
+                    lbl.setParent(None)
+                    lbl.deleteLater()
+                    to_remove.append(name)
+
+            for name in to_remove:
+                del self.labels[name]
+
+            # Rebuild/update labels for current channel
+            for name in display_names:
+                data = self.user_history[name]
+                is_left = data["leave_time"] is not None
+                is_external_user = data.get("external", False)
+                is_self_user = data.get("is_self", False)
+                is_new = history_enabled and not is_left and not is_external_user and not is_self_user and (current_time - data["join_time"] < history_duration)
+
+                clean_name = clean_nickname(name, self.config)
+                arrow_text = ""
+                if is_left:
+                    arrow_text = "🡇"
+                elif is_new:
+                    arrow_text = "🡅"
+
+                talking = self.talking_now.get(name, False)
                 last_talk = self.last_talk_time.get(name, 0)
-                elapsed = current_time - last_talk if last_talk > 0 else 999999
-                is_recent_fading = is_talking or (fade_duration > 0 and last_talk > 0 and elapsed < fade_duration)
-                
-                if is_recent_fading:
-                    return (0, -last_talk, cleaned)
+                elapsed = current_time - last_talk
+
+                if name not in self.labels:
+                    lbl = UserRowWidget(self)
+                    self.labels[name] = lbl
                 else:
-                    return (1, cleaned)
-
-            return (0, cleaned)
-            
-        display_names.sort(key=sort_key)
-
-        # Separate active and left users so list limit only trims active users
-        active_display_names = [n for n in display_names if self.user_history[n]["leave_time"] is None]
-        left_display_names = [n for n in display_names if self.user_history[n]["leave_time"] is not None]
-
-        # Limit user list if enabled (trims active users, users who left are always preserved at the bottom)
-        if self.config.get("limit_users_enabled", False):
-            try:
-                limit_count = int(str(self.config.get("limit_users_count", "10")).strip())
-                if limit_count > 0:
-                    active_display_names = active_display_names[:limit_count]
-            except ValueError:
-                pass
-        
-        display_names = active_display_names + left_display_names
-        
-        # Remove old labels not in display_names
-        to_remove = []
-        for name, lbl in self.labels.items():
-            if name not in display_names:
-                self.users_container.removeWidget(lbl)
-                lbl.hide()
-                lbl.setParent(None)
-                lbl.deleteLater()
-                to_remove.append(name)
-                
-        for name in to_remove:
-            del self.labels[name]
-            
-        # Rebuild/update labels
-        for name in display_names:
-            data = self.user_history[name]
-            is_left = data["leave_time"] is not None
-            is_external_user = data.get("external", False)
-            is_self_user = data.get("is_self", False)
-            is_new = history_enabled and not is_left and not is_external_user and not is_self_user and (current_time - data["join_time"] < history_duration)
-            
-            # Format text
-            from config import clean_nickname
-            clean_name = clean_nickname(name, self.config)
-            arrow_text = ""
-            if is_left:
-                arrow_text = "🡇"
-            elif is_new:
-                arrow_text = "🡅"
-                
-            # Get talking state
-            talking = self.talking_now.get(name, False)
-            last_talk = self.last_talk_time.get(name, 0)
-            elapsed = current_time - last_talk
-            
-            # Create or update label
-            if name not in self.labels:
-                lbl = UserRowWidget(self)
+                    lbl = self.labels[name]
                 lbl.setFont(overlay_font)
                 lbl.setFixedHeight(row_height)
-                self.labels[name] = lbl
-            else:
+
+                row_icons = self.user_status_icons.get(name, []) if (show_discord_icons and not is_left) else []
+                lbl.set_content(clean_name, arrow_text, row_icons, discord_icon_pos)
+                lbl.setVisible(True)
+
+                # Apply style
+                if is_left:
+                    lbl.setStyleSheet(f"color: {col_left}; background-color: transparent; border: none;")
+                elif talking:
+                    active_col = col_whisper if self.whisper_now.get(name, False) else col_talking
+                    lbl.setStyleSheet(f"color: {active_col}; background-color: transparent; border: none;")
+                elif fade_duration > 0 and last_talk > 0 and elapsed < fade_duration:
+                    progress = elapsed / fade_duration
+                    from_col = col_whisper if self.last_talk_was_whisper.get(name, False) else col_talking
+                    col = interpolate_color(from_col, col_normal, progress)
+                    lbl.setStyleSheet(f"color: {col}; background-color: transparent; border: none;")
+                else:
+                    lbl.setStyleSheet(f"color: {col_normal}; background-color: transparent; border: none;")
+
+            # Start fade timer if any user is currently fading
+            if fade_duration > 0:
+                any_fading = any(
+                    not self.talking_now.get(name, False) and (0 < self.last_talk_time.get(name, 0) and (current_time - self.last_talk_time.get(name, 0) < fade_duration))
+                    for name in display_names
+                    if self.user_history.get(name, {}).get("leave_time") is None
+                )
+                if any_fading and not self.fade_timer.isActive():
+                    self.fade_timer.start(40)
+
+        # Detach all widgets from users_container without deleting reused ones
+        while self.users_container.count():
+            self.users_container.takeAt(0)
+
+        if not is_multi:
+            self._clear_widget_map(self.channel_headers)
+            self._clear_widget_map(self.extra_channel_labels)
+            for name in display_names:
                 lbl = self.labels[name]
-                lbl.setFont(overlay_font)
-                lbl.setFixedHeight(row_height)
-
-            row_icons = self.user_status_icons.get(name, []) if (show_discord_icons and not is_left) else []
-            lbl.set_content(clean_name, arrow_text, row_icons, discord_icon_pos)
-            lbl.setVisible(True)
-                
-            # Remove from layout and re-add to enforce order
-            self.users_container.removeWidget(lbl)
-            self.users_container.addWidget(lbl)
-            
-            # Apply style
-            if is_left:
-                lbl.setStyleSheet(f"color: {col_left}; background-color: transparent; border: none;")
-            elif talking:
-                active_col = col_whisper if self.whisper_now.get(name, False) else col_talking
-                lbl.setStyleSheet(f"color: {active_col}; background-color: transparent; border: none;")
-            elif fade_duration > 0 and last_talk > 0 and elapsed < fade_duration:
-                progress = elapsed / fade_duration
-                from_col = col_whisper if self.last_talk_was_whisper.get(name, False) else col_talking
-                col = interpolate_color(from_col, col_normal, progress)
-                lbl.setStyleSheet(f"color: {col}; background-color: transparent; border: none;")
-            else:
-                lbl.setStyleSheet(f"color: {col_normal}; background-color: transparent; border: none;")
-
-        # Start fade timer if any user is currently fading
-        if fade_duration > 0:
-            any_fading = any(
-                not self.talking_now.get(name, False) and (0 < self.last_talk_time.get(name, 0) and (current_time - self.last_talk_time.get(name, 0) < fade_duration))
-                for name in display_names
-                if self.user_history.get(name, {}).get("leave_time") is None
+                lbl.set_indent(0)
+                self.users_container.addWidget(lbl)
+        else:
+            header_font, header_row_height, other_font, other_row_height, col_ch_cur, col_ch_other, col_other_users = (
+                self._get_discord_multichannel_styles(font_family, font_size, cfg_line_height)
             )
-            if any_fading and not self.fade_timer.isActive():
-                self.fade_timer.start(40)
+            active_header_ids = set()
+            active_extra_keys = set()
+            for section_idx, sec in enumerate(sections):
+                sec_cid = sec["id"]
+                sec_name = sec["name"]
+                is_cur = sec["is_current"]
+                sec_members = sec["members"]
+                active_header_ids.add(sec_cid)
+
+                hdr = self.channel_headers.get(sec_cid)
+                if hdr is None:
+                    hdr = ChannelHeaderWidget(self)
+                    self.channel_headers[sec_cid] = hdr
+
+                top_margin = 6 if section_idx > 0 else 0
+                if is_cur:
+                    hdr_col = col_ch_cur
+                    icon_col = col_talking
+                elif sec_members:
+                    hdr_col = col_ch_other
+                    icon_col = col_ch_other
+                else:
+                    hdr_col = _dim_color_alpha(col_ch_other, 0.55)
+                    icon_col = hdr_col
+
+                hdr.setFont(header_font)
+                hdr.set_content(sec_name, hdr_col, is_current=is_cur, top_margin=top_margin, icon_color=icon_col)
+                hdr.setFixedHeight(header_row_height + top_margin + 2)
+                hdr.setVisible(True)
+                self.users_container.addWidget(hdr)
+
+                if is_cur:
+                    for name in display_names:
+                        lbl = self.labels[name]
+                        lbl.set_indent(10)
+                        self.users_container.addWidget(lbl)
+                else:
+                    for m in sec_members:
+                        m_key = (sec_cid, str(m.get("clid") or m["name"]))
+                        active_extra_keys.add(m_key)
+                        lbl = self.extra_channel_labels.get(m_key)
+                        if lbl is None:
+                            lbl = UserRowWidget(self)
+                            self.extra_channel_labels[m_key] = lbl
+                        lbl.setFont(other_font)
+                        lbl.setFixedHeight(other_row_height)
+                        lbl.set_indent(10)
+                        clean_name = clean_nickname(m["name"], self.config)
+                        row_icons = list(m.get("status_icons", [])) if show_discord_icons else []
+                        lbl.set_content(clean_name, "", row_icons, discord_icon_pos)
+                        lbl.setStyleSheet(f"color: {col_other_users}; background-color: transparent; border: none;")
+                        lbl.setVisible(True)
+                        self.users_container.addWidget(lbl)
+
+            for cid_old in list(self.channel_headers.keys()):
+                if cid_old not in active_header_ids:
+                    w = self.channel_headers.pop(cid_old)
+                    w.hide()
+                    w.setParent(None)
+                    w.deleteLater()
+
+            for k_old in list(self.extra_channel_labels.keys()):
+                if k_old not in active_extra_keys:
+                    w = self.extra_channel_labels.pop(k_old)
+                    w.hide()
+                    w.setParent(None)
+                    w.deleteLater()
 
         self._update_overlay_geometry()
 
