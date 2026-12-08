@@ -20,11 +20,10 @@
 
 
 > [!TIP]
-> **What's New in v1.2.6:**
-> - 🎙️ **Multi-Channel Discord Voice Overlay**: Choose extra Discord voice channels from the **Discord Channels** tray menu to display alongside your current channel, with each channel name shown as a header and its active members listed underneath. Your current voice channel is always shown even if unchecked.
-> - 🔀 **Channel Ordering & Display Controls**: Reorder channels anytime via **Manage & Reorder Channels...** (drag-and-drop or Up/Down buttons), pin your current channel to the top, or hide empty channels.
-> - 🎨 **Dedicated "Fonts & Colors" Window**: Moved all font and color options into a clean separate window in Settings, adding custom font size and color controls for channel name headers and other voice channels.
-> - ✅ **Stay-Open Tray Checkboxes**: Clicking checkboxes in the system tray menu now keeps the menu open so you can toggle multiple options without reopening it.
+> **What's New in v1.2.7:**
+> - 🎨 **Modern Obsidian Settings UI (OpenJBL-inspired)**: Redesigned the entire Settings experience with a sleek `#0D0D10` dark card hierarchy, KOverlay blue accents (`#3B82F6`), rounded section panels, flat pill sliders, and cohesive styling across all secondary dialogs (*Fonts & Colors*, *TTS Aliases*, *Nick Prefixes*, *Digit Substitutions*, and *Discord Voice Channels*).
+> - 📌 **Pinned Header & Footer Bars**: Added a persistent top header bar with the KOverlay icon, version readout, live connection status pill (TeamSpeak 3 / Mumble / Discord), language selector, and a pinned footer bar with a quick GitHub link.
+> - 🔘 **Unified Blue-Accented Action Buttons & Cleaner Layout**: Styled all action buttons consistently in a crisp blue accent, improved `QComboBox`/`QSpinBox` indicators, and refined row wrapping so longer translations (including Polish, German, and Russian) never truncate or clip.
 
 > [!IMPORTANT]
 > **KOverlay must remain running in the background (in the system tray)** for the overlay to appear over your game. If KOverlay is closed, the voice overlay will not be visible.
@@ -88,46 +87,46 @@ Building from source automatically handles dependency resolution:
 
 #### Method B: Install the Pre-compiled Pacman Package
 1. Download the pre-compiled package from GitHub releases:
-    👉 **[Download KOverlay v1.2.6 (.pkg.tar.zst)](https://github.com/Arkanista/KOverlay/releases/download/v1.2.6/koverlay-1.2.6-1-x86_64.pkg.tar.zst)**
+    👉 **[Download KOverlay v1.2.7 (.pkg.tar.zst)](https://github.com/Arkanista/KOverlay/releases/download/v1.2.7/koverlay-1.2.7-1-x86_64.pkg.tar.zst)**
 2. Install the downloaded package directly with `pacman`:
    ```bash
-   sudo pacman -U koverlay-1.2.6-1-x86_64.pkg.tar.zst
+   sudo pacman -U koverlay-1.2.7-1-x86_64.pkg.tar.zst
    ```
 
 ### Universal Linux (AppImage & Flatpak)
 
 - **AppImage (Works on any distro, including Bazzite & SteamOS):**
-  👉 **[Download KOverlay-1.2.6-x86_64.AppImage](https://github.com/Arkanista/KOverlay/releases/download/v1.2.6/KOverlay-1.2.6-x86_64.AppImage)**
+  👉 **[Download KOverlay-1.2.7-x86_64.AppImage](https://github.com/Arkanista/KOverlay/releases/download/v1.2.7/KOverlay-1.2.7-x86_64.AppImage)**
   ```bash
-  chmod +x KOverlay-1.2.6-x86_64.AppImage
-  ./KOverlay-1.2.6-x86_64.AppImage
+  chmod +x KOverlay-1.2.7-x86_64.AppImage
+  ./KOverlay-1.2.7-x86_64.AppImage
   ```
 - **Flatpak (Recommended for Bazzite / Fedora Atomic):**
-  👉 **[Download KOverlay-1.2.6-x86_64.flatpak](https://github.com/Arkanista/KOverlay/releases/download/v1.2.6/KOverlay-1.2.6-x86_64.flatpak)**
+  👉 **[Download KOverlay-1.2.7-x86_64.flatpak](https://github.com/Arkanista/KOverlay/releases/download/v1.2.7/KOverlay-1.2.7-x86_64.flatpak)**
   ```bash
-  flatpak install --user KOverlay-1.2.6-x86_64.flatpak
+  flatpak install --user KOverlay-1.2.7-x86_64.flatpak
   ```
 
 ### Debian & Ubuntu (.deb Packages)
 
-Download the `.deb` package matching your distribution from **[GitHub Releases](https://github.com/Arkanista/KOverlay/releases/tag/v1.2.6)**:
-- **Debian 12 (Bookworm)**: `koverlay_1.2.6-1_debian12_amd64.deb`
-- **Debian 13 (Trixie)**: `koverlay_1.2.6-1_debian13_amd64.deb`
-- **Ubuntu 24.04 (Noble)**: `koverlay_1.2.6-1_ubuntu24.04_amd64.deb`
-- **Ubuntu 26.04 (Resolute)**: `koverlay_1.2.6-1_ubuntu26.04_amd64.deb`
+Download the `.deb` package matching your distribution from **[GitHub Releases](https://github.com/Arkanista/KOverlay/releases/tag/v1.2.7)**:
+- **Debian 12 (Bookworm)**: `koverlay_1.2.7-1_debian12_amd64.deb`
+- **Debian 13 (Trixie)**: `koverlay_1.2.7-1_debian13_amd64.deb`
+- **Ubuntu 24.04 (Noble)**: `koverlay_1.2.7-1_ubuntu24.04_amd64.deb`
+- **Ubuntu 26.04 (Resolute)**: `koverlay_1.2.7-1_ubuntu26.04_amd64.deb`
 
 Install with:
 ```bash
-sudo apt install ./koverlay_1.2.6-1_*_amd64.deb
+sudo apt install ./koverlay_1.2.7-1_*_amd64.deb
 ```
 
 ### Fedora / Bazzite (.rpm Package)
 
-👉 **[Download koverlay-1.2.6-1.fc45.x86_64.rpm](https://github.com/Arkanista/KOverlay/releases/download/v1.2.6/koverlay-1.2.6-1.fc45.x86_64.rpm)**
+👉 **[Download koverlay-1.2.7-1.fc45.x86_64.rpm](https://github.com/Arkanista/KOverlay/releases/download/v1.2.7/koverlay-1.2.7-1.fc45.x86_64.rpm)**
 ```bash
-sudo dnf install ./koverlay-1.2.6-1.fc45.x86_64.rpm
+sudo dnf install ./koverlay-1.2.7-1.fc45.x86_64.rpm
 ```
-*(On Bazzite / Fedora Atomic, you can use `rpm-ostree install ./koverlay-1.2.6-1.fc45.x86_64.rpm`, or prefer the AppImage / Flatpak above to avoid layering).*
+*(On Bazzite / Fedora Atomic, you can use `rpm-ostree install ./koverlay-1.2.7-1.fc45.x86_64.rpm`, or prefer the AppImage / Flatpak above to avoid layering).*
 
 ### Microsoft Windows (10 / 11)
 
@@ -138,7 +137,7 @@ KOverlay offers two convenient ways to run on Windows: a standalone setup wizard
 
 #### Option 1: Setup Wizard (Recommended)
 1. Download the latest installer:
-   👉 **[Download KOverlay_Setup.exe (v1.2.6)](https://github.com/Arkanista/KOverlay/releases/download/v1.2.6/KOverlay_Setup.exe)**
+   👉 **[Download KOverlay_Setup.exe (v1.2.7)](https://github.com/Arkanista/KOverlay/releases/download/v1.2.7/KOverlay_Setup.exe)**
 2. Run `KOverlay_Setup.exe`:
    - Administrator rights are **not** required. The program installs directly into your user profile: `%LOCALAPPDATA%\Programs\KOverlay`.
    - **Mumble Check:** If Mumble is running, the installer will inform you and prompt you to close Mumble so it can safely install the Mumble plugin.
@@ -147,7 +146,7 @@ KOverlay offers two convenient ways to run on Windows: a standalone setup wizard
 
 #### Option 2: Portable Archive (.zip)
 1. Download the portable package:
-   👉 **[Download KOverlay_Portable.zip (v1.2.6)](https://github.com/Arkanista/KOverlay/releases/download/v1.2.6/KOverlay_Portable.zip)**
+   👉 **[Download KOverlay_Portable.zip (v1.2.7)](https://github.com/Arkanista/KOverlay/releases/download/v1.2.7/KOverlay_Portable.zip)**
 2. Extract the `.zip` archive to any directory you prefer (e.g. `C:\Games\KOverlay` or your Desktop).
 3. **How to Launch KOverlay:**
    - Inside the extracted folder, double-click **`KOverlay.bat`**.
@@ -284,9 +283,9 @@ KOverlay connects to Mumble via a high-performance native plugin and a local IPC
 
 > [!TIP]
 > You can also download the standalone plugin or unified bundle directly from GitHub releases:
-> - **[koverlay_mumble.mumble_plugin (Universal Bundle)](https://github.com/Arkanista/KOverlay/releases/download/v1.2.6/koverlay_mumble.mumble_plugin)** (Double-click or import via Mumble's "Install plugin" button)
-> - **[koverlay_mumble.dll (Windows x64)](https://github.com/Arkanista/KOverlay/releases/download/v1.2.6/koverlay_mumble.dll)**
-> - **[koverlay_mumble.so (Linux x64)](https://github.com/Arkanista/KOverlay/releases/download/v1.2.6/koverlay_mumble.so)**
+> - **[koverlay_mumble.mumble_plugin (Universal Bundle)](https://github.com/Arkanista/KOverlay/releases/download/v1.2.7/koverlay_mumble.mumble_plugin)** (Double-click or import via Mumble's "Install plugin" button)
+> - **[koverlay_mumble.dll (Windows x64)](https://github.com/Arkanista/KOverlay/releases/download/v1.2.7/koverlay_mumble.dll)**
+> - **[koverlay_mumble.so (Linux x64)](https://github.com/Arkanista/KOverlay/releases/download/v1.2.7/koverlay_mumble.so)**
 
 ### Option C: Connecting to Discord (Local IPC / StreamKit)
 KOverlay connects directly to your running Discord desktop application using Discord's native local IPC RPC protocol:

@@ -70,8 +70,12 @@ class AppearanceWindow(QWidget):
 
         self._init_color_values()
 
+        import theme_manager
+        theme_manager.apply_openjbl_theme(self)
+
         main_layout = QVBoxLayout(self)
-        main_layout.setSpacing(10)
+        main_layout.setContentsMargins(18, 16, 18, 16)
+        main_layout.setSpacing(12)
 
         # Group 1: Font & Spacing
         self.font_group = QGroupBox()
@@ -98,6 +102,8 @@ class AppearanceWindow(QWidget):
         self.line_height_spin.valueChanged.connect(self._on_change)
 
         self.line_height_auto_btn = QPushButton()
+        self.line_height_auto_btn.setObjectName("ActionBtn")
+        self.line_height_auto_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.line_height_auto_btn.clicked.connect(lambda: self.line_height_spin.setValue(0))
 
         font_grid.addWidget(self.font_label, 0, 0)
@@ -165,6 +171,8 @@ class AppearanceWindow(QWidget):
         ch_name_row.addWidget(self.ch_name_font_size)
 
         self.ch_name_size_auto_btn = QPushButton()
+        self.ch_name_size_auto_btn.setObjectName("ActionBtn")
+        self.ch_name_size_auto_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.ch_name_size_auto_btn.clicked.connect(lambda: self.ch_name_font_size.setValue(0))
         ch_name_row.addWidget(self.ch_name_size_auto_btn)
         ch_name_row.addStretch()
@@ -201,6 +209,8 @@ class AppearanceWindow(QWidget):
         other_ch_row.addWidget(self.other_ch_font_size)
 
         self.other_ch_size_auto_btn = QPushButton()
+        self.other_ch_size_auto_btn.setObjectName("ActionBtn")
+        self.other_ch_size_auto_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.other_ch_size_auto_btn.clicked.connect(lambda: self.other_ch_font_size.setValue(0))
         other_ch_row.addWidget(self.other_ch_size_auto_btn)
 
@@ -219,6 +229,8 @@ class AppearanceWindow(QWidget):
         bottom_row = QHBoxLayout()
         bottom_row.addStretch()
         self.close_btn = QPushButton()
+        self.close_btn.setObjectName("PrimaryBtn")
+        self.close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.close_btn.clicked.connect(self.close)
         bottom_row.addWidget(self.close_btn)
         main_layout.addLayout(bottom_row)
@@ -279,7 +291,12 @@ class AppearanceWindow(QWidget):
     def _apply_color_btn_style(self, btn: QPushButton, color_str: str):
         c = QColor(color_str)
         text_col = "white" if c.lightness() < 128 else "black"
-        btn.setStyleSheet(f"background-color: {color_str}; color: {text_col};")
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn.setStyleSheet(
+            f"background-color: {color_str}; color: {text_col}; "
+            "border: 1px solid rgba(255, 255, 255, 0.24); "
+            "border-radius: 10px; padding: 8px 12px; font-weight: 700;"
+        )
 
     def _update_all_color_buttons(self):
         mapping = {
@@ -324,20 +341,20 @@ class AppearanceWindow(QWidget):
 
     def retranslate_ui(self):
         self.setWindowTitle(tr("appearance.title", "Fonts & Colors"))
-        self.font_group.setTitle(tr("appearance.group_font", "Font & Spacing"))
+        self.font_group.setTitle(tr("appearance.group_font", "Font & Spacing").upper().replace("&", "&&"))
         self.font_label.setText(tr("settings.font", "Font:"))
         self.font_size_label.setText(tr("settings.font_size", "Size:"))
         self.line_height_label.setText(tr("settings.line_height", "Line height:"))
         self.line_height_auto_btn.setText(tr("settings.line_height_auto", "Auto"))
 
-        self.colors_group.setTitle(tr("appearance.group_colors", "General Colors"))
+        self.colors_group.setTitle(tr("appearance.group_colors", "General Colors").upper())
         self.color_btn.setText(tr("settings.color_bg", "Choose Background Color"))
         self.text_color_normal_btn.setText(tr("settings.color_normal", "Choose Text Color (Normal)"))
         self.text_color_talking_btn.setText(tr("settings.color_talking", "Choose Text Color (Talking)"))
         self.text_color_whisper_btn.setText(tr("settings.color_whisper", "Choose Text Color (Whisper)"))
         self.text_color_left_btn.setText(tr("settings.color_left", "Choose Text Color (Left)"))
 
-        self.discord_group.setTitle(tr("appearance.group_discord", "Discord Multi-Channel Appearance"))
+        self.discord_group.setTitle(tr("appearance.group_discord", "Discord Multi-Channel Appearance").upper())
         self.ch_name_section_label.setText(tr("appearance.discord_channel_headers", "Channel Name (Header)"))
         self.ch_name_size_label.setText(tr("appearance.header_font_size", "Channel Name Size:"))
         self.ch_name_size_auto_btn.setText(tr("settings.line_height_auto", "Auto"))

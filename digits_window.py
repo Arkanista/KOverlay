@@ -67,13 +67,19 @@ class DigitsWindow(QWidget):
                     self.replacements[d] = current_replacements[d]
         self.replacements_result = self.replacements.copy()
 
+        import theme_manager
+        theme_manager.apply_openjbl_theme(self)
+
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(10)
 
         info_lbl = QLabel(tr(
             "digits.info",
             "Substitute numbers with letters to make gamer tags pronounceable by TTS.<br>"
             "<i>(Leave replacement blank to keep the number unchanged).</i>"
         ))
+        info_lbl.setObjectName("MutedNote")
         info_lbl.setWordWrap(True)
         layout.addWidget(info_lbl)
 
@@ -94,8 +100,12 @@ class DigitsWindow(QWidget):
         # Quick preset buttons
         presets_layout = QHBoxLayout()
         self.reset_btn = QPushButton(tr("digits.btn_reset", "Reset to Defaults"))
+        self.reset_btn.setObjectName("ActionBtn")
+        self.reset_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.reset_btn.clicked.connect(self._reset_to_defaults)
         self.clear_btn = QPushButton(tr("digits.btn_clear", "Clear All"))
+        self.clear_btn.setObjectName("DangerBtn")
+        self.clear_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.clear_btn.clicked.connect(self._clear_all)
         presets_layout.addWidget(self.reset_btn)
         presets_layout.addWidget(self.clear_btn)
@@ -103,7 +113,7 @@ class DigitsWindow(QWidget):
         layout.addLayout(presets_layout)
 
         # Live preview group
-        preview_group = QGroupBox(tr("digits.preview_group", "Live Pronunciation Preview"))
+        preview_group = QGroupBox(tr("digits.preview_group", "Live Pronunciation Preview").upper())
         preview_layout = QVBoxLayout(preview_group)
         
         in_row = QHBoxLayout()
@@ -117,7 +127,7 @@ class DigitsWindow(QWidget):
         out_row.addWidget(QLabel(tr("digits.spoken", "Spoken:")))
         self.preview_output = QLineEdit()
         self.preview_output.setReadOnly(True)
-        self.preview_output.setStyleSheet("font-weight: bold; color: #4caf50;")
+        self.preview_output.setStyleSheet("font-weight: bold; color: #4ADE80;")
         out_row.addWidget(self.preview_output)
         preview_layout.addLayout(out_row)
 
@@ -127,8 +137,12 @@ class DigitsWindow(QWidget):
         btn_layout = QHBoxLayout()
         btn_layout.addStretch()
         self.cancel_btn = QPushButton(tr("settings.btn_cancel", "Cancel"))
+        self.cancel_btn.setObjectName("ActionBtn")
+        self.cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.cancel_btn.clicked.connect(self.reject)
         self.save_btn = QPushButton(tr("settings.btn_save", "Save"))
+        self.save_btn.setObjectName("PrimaryBtn")
+        self.save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.save_btn.setDefault(True)
         self.save_btn.clicked.connect(self.accept)
         btn_layout.addWidget(self.cancel_btn)

@@ -45,8 +45,12 @@ class DiscordChannelsWindow(QWidget):
         ]
         self._current_view_gid = None
 
+        import theme_manager
+        theme_manager.apply_openjbl_theme(self)
+
         layout = QVBoxLayout(self)
-        layout.setSpacing(8)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(10)
 
         self.info_label = QLabel(tr(
             "discord_channels.info",
@@ -54,6 +58,7 @@ class DiscordChannelsWindow(QWidget):
             "Your current voice channel is always shown even if unchecked.\n"
             "Drag and drop items or use Move Up / Move Down to set the display order."
         ))
+        self.info_label.setObjectName("MutedNote")
         self.info_label.setWordWrap(True)
         layout.addWidget(self.info_label)
 
@@ -67,6 +72,8 @@ class DiscordChannelsWindow(QWidget):
         guild_row.addWidget(self.guild_combo, 1)
 
         self.refresh_btn = QPushButton(tr("discord_channels.btn_refresh", "Refresh"))
+        self.refresh_btn.setObjectName("ActionBtn")
+        self.refresh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.refresh_btn.clicked.connect(self.refresh_requested.emit)
         guild_row.addWidget(self.refresh_btn)
         layout.addLayout(guild_row)
@@ -83,10 +90,14 @@ class DiscordChannelsWindow(QWidget):
         # Reorder buttons
         reorder_row = QHBoxLayout()
         self.move_up_btn = QPushButton(tr("discord_channels.btn_up", "Move Up"))
+        self.move_up_btn.setObjectName("ActionBtn")
+        self.move_up_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.move_up_btn.clicked.connect(self._move_selected_up)
         reorder_row.addWidget(self.move_up_btn)
 
         self.move_down_btn = QPushButton(tr("discord_channels.btn_down", "Move Down"))
+        self.move_down_btn.setObjectName("ActionBtn")
+        self.move_down_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.move_down_btn.clicked.connect(self._move_selected_down)
         reorder_row.addWidget(self.move_down_btn)
         reorder_row.addStretch()
@@ -109,10 +120,14 @@ class DiscordChannelsWindow(QWidget):
         btn_row = QHBoxLayout()
         btn_row.addStretch()
         self.cancel_btn = QPushButton(tr("settings.btn_cancel", "Cancel"))
+        self.cancel_btn.setObjectName("ActionBtn")
+        self.cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.cancel_btn.clicked.connect(self.close)
         btn_row.addWidget(self.cancel_btn)
 
         self.save_btn = QPushButton(tr("settings.btn_save", "Save"))
+        self.save_btn.setObjectName("PrimaryBtn")
+        self.save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.save_btn.clicked.connect(self._on_save)
         btn_row.addWidget(self.save_btn)
         layout.addLayout(btn_row)

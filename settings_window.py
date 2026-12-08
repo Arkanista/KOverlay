@@ -1,10 +1,11 @@
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QLabel, QLineEdit, QPushButton, QHBoxLayout,
     QSlider, QCheckBox, QFontComboBox, QSpinBox, QAbstractSpinBox, QColorDialog, QGroupBox,
-    QComboBox, QScrollArea, QWidget, QMessageBox, QRadioButton, QApplication, QStyle
+    QComboBox, QScrollArea, QWidget, QMessageBox, QRadioButton, QApplication, QStyle,
+    QFrame, QSizePolicy
 )
 from PyQt6.QtCore import Qt, pyqtSignal, QObject, QEvent, QRegularExpression, QUrl
-from PyQt6.QtGui import QColor, QFont, QFontMetrics, QRegularExpressionValidator, QDesktopServices, QIntValidator, QPalette, QIcon
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QRegularExpressionValidator, QDesktopServices, QIntValidator, QPalette, QIcon, QPixmap
 import os
 import sys
 import shutil
@@ -35,60 +36,62 @@ class SettingsWindow(QWidget):
         super().__init__(parent)
         self.setWindowTitle(f"KOverlay Settings — v{APP_VERSION}")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setMinimumWidth(960)
-        self.resize(1100, 768)
-        self.setMinimumHeight(400)
+        self.setMinimumWidth(840)
+        self.resize(960, 820)
+        self.setMinimumHeight(520)
 
         icon_path = os.path.join(os.path.dirname(__file__), "icon.png")
         if os.path.exists(icon_path):
-            from PyQt6.QtGui import QIcon
             self.setWindowIcon(QIcon(icon_path))
-        self.setStyleSheet("""
-            QGroupBox {
-                border: 1px solid rgba(130, 130, 130, 0.4);
-                border-radius: 4px;
-                margin-top: 12px;
-            }
-            QGroupBox::title {
-                subcontrol-origin: margin;
-                subcontrol-position: top left;
-                left: 10px;
-                padding: 0 4px;
-                font-weight: bold;
-                font-size: 12pt;
-            }
-        """)
-        
+
+        import theme_manager
+        theme_manager.apply_openjbl_theme(self)
+
         self.config = current_config
         self._is_closing = False
-        
+
         self.main_layout = QVBoxLayout(self)
-        self.main_layout.setContentsMargins(0, 0, 0, 0)
-        
-        self.scroll_area = QScrollArea()
-        self.scroll_area.setWidgetResizable(True)
-        self.scroll_area.setFrameShape(QScrollArea.Shape.NoFrame)
-        self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        
-        self.container_widget = QWidget()
-        layout = QVBoxLayout(self.container_widget)
+        self.main_layout.setContentsMargins(18, 16, 18, 14)
+        self.main_layout.setSpacing(12)
 
-        # Prominent Info Banner
-        self.banner_label = QLabel("ℹ️ <b>Important:</b> KOverlay must remain running in the background (system tray) for the overlay to appear.")
-        self.banner_label.setWordWrap(True)
-        layout.addWidget(self.banner_label)
-        self._update_banner_style()
-        
-        # General Settings Group
         from i18n import tr, get_available_languages, set_language, USER_LOCALES_DIR
-        self.general_group = QGroupBox(tr("settings.group_general", "Voice Backend & Connection"))
-        general_group_layout = QVBoxLayout()
 
-        # Language Selector
-        lang_layout = QHBoxLayout()
-        self.language_label = QLabel(f"<b>{tr('settings.language', 'Language:')}</b>")
-        lang_layout.addWidget(self.language_label)
+        # Pinned OpenJBL-style Header Bar
+        header_bar = QFrame()
+        header_bar.setObjectName("HeaderBar")
+        header_bar.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        header_l = QHBoxLayout(header_bar)
+        header_l.setContentsMargins(16, 12, 16, 12)
+        header_l.setSpacing(12)
+
+        if os.path.exists(icon_path):
+            logo_lbl = QLabel()
+            logo_pix = QPixmap(icon_path).scaled(
+                40, 40,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            logo_lbl.setPixmap(logo_pix)
+            logo_lbl.setFixedSize(40, 40)
+            header_l.addWidget(logo_lbl)
+
+        title_col = QVBoxLayout()
+        title_col.setSpacing(1)
+        self.header_title_label = QLabel("KOVERLAY")
+        self.header_title_label.setObjectName("ProductTitle")
+        self.header_sub_label = QLabel(f"{tr('settings.title', 'KOverlay Settings')} • v{APP_VERSION}")
+        self.header_sub_label.setObjectName("ProductSub")
+        title_col.addWidget(self.header_title_label)
+        title_col.addWidget(self.header_sub_label)
+        header_l.addLayout(title_col, stretch=1)
+
+        self.header_status_pill = QLabel()
+        self.header_status_pill.setObjectName("StatusPill")
+        header_l.addWidget(self.header_status_pill)
+
         self.language_combo = QComboBox()
+        self.language_combo.setObjectName("LangSelector")
+        self.language_combo.setCursor(Qt.CursorShape.PointingHandCursor)
         for code, disp_name in get_available_languages().items():
             self.language_combo.addItem(f"{disp_name} ({code})", code)
         cur_lang = self.config.get("language", "en")
@@ -96,22 +99,55 @@ class SettingsWindow(QWidget):
         if lang_idx >= 0:
             self.language_combo.setCurrentIndex(lang_idx)
         self.language_combo.currentIndexChanged.connect(self._on_language_changed)
-        lang_layout.addWidget(self.language_combo)
+        header_l.addWidget(self.language_combo)
 
         self.open_locales_btn = QPushButton(tr("settings.open_locales_btn", "Open Locales Folder"))
+        self.open_locales_btn.setObjectName("ActionBtn")
+        self.open_locales_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.open_locales_btn.setToolTip(f"User-editable translations folder: {USER_LOCALES_DIR}")
         self.open_locales_btn.clicked.connect(self._open_locales_folder)
-        lang_layout.addWidget(self.open_locales_btn)
-        lang_layout.addStretch()
-        general_group_layout.addLayout(lang_layout)
-        
-        # Voice Platform Selection
+        header_l.addWidget(self.open_locales_btn)
+
+        self.main_layout.addWidget(header_bar)
+
+        self.scroll_area = QScrollArea()
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QScrollArea.Shape.NoFrame)
+        self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+        self.container_widget = QWidget()
+        self.container_widget.setObjectName("ScrollBody")
+        layout = QVBoxLayout(self.container_widget)
+        layout.setContentsMargins(0, 0, 6, 0)
+        layout.setSpacing(12)
+
+        # Prominent Info Banner
+        self.info_banner = QFrame()
+        self.info_banner.setObjectName("InfoBanner")
+        banner_l = QHBoxLayout(self.info_banner)
+        banner_l.setContentsMargins(14, 10, 14, 10)
+        self.banner_label = QLabel("ℹ️ <b>Important:</b> KOverlay must remain running in the background (system tray) for the overlay to appear.")
+        self.banner_label.setWordWrap(True)
+        banner_l.addWidget(self.banner_label)
+        layout.addWidget(self.info_banner)
+        self._update_banner_style()
+
+        # General Settings Group
+        self.general_group = QGroupBox(tr("settings.group_general", "Voice Backend & Connection"))
+        general_group_layout = QVBoxLayout()
+        general_group_layout.setSpacing(10)
+
+        # Voice Platform Selection (tactile OpenJBL-styled radio cards)
         backend_layout = QHBoxLayout()
-        self.voice_platform_label = QLabel("<b>Voice Platform:</b>")
+        backend_layout.setSpacing(10)
+        self.voice_platform_label = QLabel(f"<b>{tr('settings.voice_platform', 'Voice Platform:')}</b>")
+        self.voice_platform_label.setObjectName("SectionMeta")
         backend_layout.addWidget(self.voice_platform_label)
         self.backend_ts3_radio = QRadioButton("TeamSpeak 3")
         self.backend_mumble_radio = QRadioButton("Mumble")
         self.backend_discord_radio = QRadioButton("Discord")
+        for rb in (self.backend_ts3_radio, self.backend_mumble_radio, self.backend_discord_radio):
+            rb.setCursor(Qt.CursorShape.PointingHandCursor)
 
         current_backend = self.config.get("voice_backend", "ts3")
         if current_backend == "discord":
@@ -125,13 +161,18 @@ class SettingsWindow(QWidget):
         self.backend_mumble_radio.toggled.connect(self._on_backend_toggled)
         self.backend_discord_radio.toggled.connect(self._on_backend_toggled)
 
-        backend_layout.addWidget(self.backend_ts3_radio)
-        backend_layout.addWidget(self.backend_mumble_radio)
-        backend_layout.addWidget(self.backend_discord_radio)
-        backend_layout.addStretch()
+        backend_layout.addWidget(self.backend_ts3_radio, 1)
+        backend_layout.addWidget(self.backend_mumble_radio, 1)
+        backend_layout.addWidget(self.backend_discord_radio, 1)
         general_group_layout.addLayout(backend_layout)
 
-        # Platform specific widgets
+        # Platform specific widgets inside a nested SubCard
+        backend_sub_card = QFrame()
+        backend_sub_card.setObjectName("SubCard")
+        backend_sub_layout = QVBoxLayout(backend_sub_card)
+        backend_sub_layout.setContentsMargins(12, 10, 12, 10)
+        backend_sub_layout.setSpacing(8)
+
         # 1. TS3 Widget
         self.ts3_widget = QWidget()
         ts3_layout = QHBoxLayout(self.ts3_widget)
@@ -143,7 +184,7 @@ class SettingsWindow(QWidget):
         self.ts3_key_label = QLabel("TS3 API Key:")
         ts3_layout.addWidget(self.ts3_key_label)
         ts3_layout.addWidget(self.api_key_input)
-        general_group_layout.addWidget(self.ts3_widget)
+        backend_sub_layout.addWidget(self.ts3_widget)
 
         # 2. Mumble Widget
         self.mumble_widget = QWidget()
@@ -158,36 +199,46 @@ class SettingsWindow(QWidget):
         mumble_layout.addWidget(self.mumble_port_spin)
 
         self.mumble_install_btn = QPushButton("Install / Recompile Mumble Plugin")
+        self.mumble_install_btn.setObjectName("ActionBtn")
+        self.mumble_install_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.mumble_install_btn.clicked.connect(self._install_mumble_plugin)
         mumble_layout.addWidget(self.mumble_install_btn)
         mumble_layout.addStretch()
-        general_group_layout.addWidget(self.mumble_widget)
+        backend_sub_layout.addWidget(self.mumble_widget)
 
         # 3. Discord Widget (2 rows so translations never overflow horizontally)
         self.discord_widget = QWidget()
         discord_layout = QVBoxLayout(self.discord_widget)
         discord_layout.setContentsMargins(0, 0, 0, 0)
-        discord_layout.setSpacing(6)
+        discord_layout.setSpacing(8)
 
         discord_row1 = QHBoxLayout()
+        discord_row1.setSpacing(8)
         self.discord_status_label = QLabel("Discord connects automatically via local IPC.")
+        self.discord_status_label.setObjectName("StatusPill")
         discord_row1.addWidget(self.discord_status_label)
         self.discord_auth_btn = QPushButton("Authorize Discord")
+        self.discord_auth_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.discord_auth_btn.clicked.connect(self._on_discord_auth_btn_clicked)
         discord_row1.addWidget(self.discord_auth_btn)
 
         self.discord_reauth_btn = QPushButton("Re-authorize")
+        self.discord_reauth_btn.setObjectName("ActionBtn")
+        self.discord_reauth_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.discord_reauth_btn.setToolTip("Request a fresh Discord authorization token without unauthorizing first.")
         self.discord_reauth_btn.clicked.connect(self._start_discord_authorization)
         discord_row1.addWidget(self.discord_reauth_btn)
 
         self.discord_channels_btn = QPushButton("Voice Channels & Order...")
+        self.discord_channels_btn.setObjectName("ActionBtn")
+        self.discord_channels_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.discord_channels_btn.clicked.connect(self.discord_manage_channels_requested.emit)
         discord_row1.addWidget(self.discord_channels_btn)
         discord_row1.addStretch()
         discord_layout.addLayout(discord_row1)
 
         discord_row2 = QHBoxLayout()
+        discord_row2.setSpacing(8)
         self.discord_icons_checkbox = QCheckBox("Show status icons (mute, deafen, etc.)")
         self.discord_icons_checkbox.setChecked(self.config.get("discord_show_status_icons", True))
         self.discord_icons_checkbox.toggled.connect(self._on_change)
@@ -209,7 +260,8 @@ class SettingsWindow(QWidget):
         discord_row2.addStretch()
         discord_layout.addLayout(discord_row2)
 
-        general_group_layout.addWidget(self.discord_widget)
+        backend_sub_layout.addWidget(self.discord_widget)
+        general_group_layout.addWidget(backend_sub_card)
         self._auth_thread = None
 
         # Sync initial visibility
@@ -217,6 +269,7 @@ class SettingsWindow(QWidget):
 
         # Target Window Keywords
         keywords_layout = QHBoxLayout()
+        keywords_layout.setSpacing(10)
         self.keywords_input = QLineEdit()
         current_keywords = self.config.get("target_keywords", ["EVE - ", "exefile.exe"])
         self.keywords_input.setText(", ".join(current_keywords))
@@ -226,9 +279,10 @@ class SettingsWindow(QWidget):
         keywords_layout.addWidget(self.keywords_label)
         keywords_layout.addWidget(self.keywords_input)
         general_group_layout.addLayout(keywords_layout)
-        
+
         # Show Only in Game & Hide Delay
         delay_layout = QHBoxLayout()
+        delay_layout.setSpacing(10)
         self.game_only_checkbox = QCheckBox("Show ONLY when game is active")
         self.game_only_checkbox.setChecked(self.config.get("game_only", True))
         self.game_only_checkbox.toggled.connect(self._on_change)
@@ -237,14 +291,17 @@ class SettingsWindow(QWidget):
         self.hide_delay_checkbox = QCheckBox("Delay hiding when game loses focus")
         self.hide_delay_checkbox.setChecked(self.config.get("hide_delay_enabled", False))
         self.hide_delay_checkbox.toggled.connect(self._on_change)
-        
+
         self.hide_delay_slider = QSlider(Qt.Orientation.Horizontal)
         self.hide_delay_slider.setRange(1, 60)
         self.hide_delay_slider.setValue(self.config.get("hide_delay_seconds", 5))
         self.hide_delay_val_label = QLabel(f"{self.hide_delay_slider.value()}s")
+        self.hide_delay_val_label.setObjectName("ValueBadge")
+        self.hide_delay_val_label.setMinimumWidth(34)
+        self.hide_delay_val_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.hide_delay_slider.valueChanged.connect(lambda v: self.hide_delay_val_label.setText(f"{v}s"))
         self.hide_delay_slider.valueChanged.connect(self._on_change)
-        
+
         self.hide_delay_slider.setEnabled(self.hide_delay_checkbox.isChecked())
         self.hide_delay_checkbox.toggled.connect(self.hide_delay_slider.setEnabled)
         
@@ -260,92 +317,104 @@ class SettingsWindow(QWidget):
         # History
         self.history_group = QGroupBox("Join/Leave History")
         history_layout = QVBoxLayout()
-        
+        history_layout.setSpacing(8)
+
         self.history_checkbox = QCheckBox("Enable Join/Leave History (🡅 / 🡇 indicators)")
         self.history_checkbox.setChecked(self.config.get("history_enabled", False))
         self.history_checkbox.toggled.connect(self._on_change)
         history_layout.addWidget(self.history_checkbox)
-        
+
         history_dur_layout = QHBoxLayout()
+        history_dur_layout.setSpacing(10)
         self.history_dur_slider = QSlider(Qt.Orientation.Horizontal)
         self.history_dur_slider.setRange(1, 300)
         self.history_dur_slider.setValue(self.config.get("history_duration", 60))
         self.history_dur_val_label = QLabel(f"{self.history_dur_slider.value()}s")
+        self.history_dur_val_label.setObjectName("ValueBadge")
+        self.history_dur_val_label.setMinimumWidth(42)
+        self.history_dur_val_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.history_dur_slider.valueChanged.connect(lambda v: self.history_dur_val_label.setText(f"{v}s"))
         self.history_dur_slider.valueChanged.connect(self._on_change)
-        
+
         self.history_dur_slider.setEnabled(self.history_checkbox.isChecked())
         self.history_checkbox.toggled.connect(self.history_dur_slider.setEnabled)
-        
+
         self.history_dur_label = QLabel("Duration:")
         history_dur_layout.addWidget(self.history_dur_label)
         history_dur_layout.addWidget(self.history_dur_slider)
         history_dur_layout.addWidget(self.history_dur_val_label)
-        
-        history_dur_layout.addSpacing(20)
-        
-        # History settings are self-contained now
-        
+
         history_layout.addLayout(history_dur_layout)
-        
+
         self.history_group.setLayout(history_layout)
         layout.addWidget(self.history_group)
 
         # Speakers and User List Behavior
         self.speakers_group = QGroupBox("User List & Speaking Behavior")
         speakers_layout = QVBoxLayout()
+        speakers_layout.setSpacing(10)
 
-        # Row 1: Sorting options & Limit users
+        # Row 1: Sorting options
         row1_layout = QHBoxLayout()
+        row1_layout.setSpacing(10)
         self.sorting_label = QLabel("User list sorting:")
         row1_layout.addWidget(self.sorting_label)
-        
+
         self.sort_order_combo = QComboBox()
+        self.sort_order_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.sort_order_combo.addItem("Alphabetical (recent speakers on top while fading)", "alphabetical_fading_top")
         self.sort_order_combo.addItem("Recent speakers on top (most recent first)", "recent_speakers")
         self.sort_order_combo.addItem("Alphabetical (speakers in-place)", "alphabetical")
-        
+
         current_sort = self.config.get("sort_order")
         if not current_sort:
             if "recent_speakers_first" in self.config and self.config.get("recent_speakers_first", False):
                 current_sort = "recent_speakers"
             else:
                 current_sort = "alphabetical_fading_top"
-                
+
         idx = self.sort_order_combo.findData(current_sort)
         if idx >= 0:
             self.sort_order_combo.setCurrentIndex(idx)
         else:
             self.sort_order_combo.setCurrentIndex(0)
-            
+
         self.sort_order_combo.currentIndexChanged.connect(self._on_change)
         row1_layout.addWidget(self.sort_order_combo)
-        row1_layout.addSpacing(25)
+        row1_layout.addStretch()
+        speakers_layout.addLayout(row1_layout)
 
+        # Row 1b: Limit users
+        limit_layout = QHBoxLayout()
+        limit_layout.setSpacing(10)
         self.limit_users_checkbox = QCheckBox("Limit user list to:")
         self.limit_users_checkbox.setChecked(self.config.get("limit_users_enabled", False))
         self.limit_users_checkbox.toggled.connect(self._on_change)
-        row1_layout.addWidget(self.limit_users_checkbox)
+        limit_layout.addWidget(self.limit_users_checkbox)
 
         self.limit_users_input = QLineEdit()
         self.limit_users_input.setValidator(QIntValidator(1, 9999))
         self.limit_users_input.setText(str(self.config.get("limit_users_count", "10")))
-        self.limit_users_input.setFixedWidth(50)
+        self.limit_users_input.setFixedWidth(58)
+        self.limit_users_input.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.limit_users_input.setEnabled(self.limit_users_checkbox.isChecked())
         self.limit_users_checkbox.toggled.connect(self.limit_users_input.setEnabled)
         self.limit_users_input.textChanged.connect(self._on_change)
-        row1_layout.addWidget(self.limit_users_input)
+        limit_layout.addWidget(self.limit_users_input)
         self.users_suffix_label = QLabel("users")
-        row1_layout.addWidget(self.users_suffix_label)
-        row1_layout.addStretch()
-        speakers_layout.addLayout(row1_layout)
+        limit_layout.addWidget(self.users_suffix_label)
+        limit_layout.addStretch()
+        speakers_layout.addLayout(limit_layout)
 
         # Informational note regarding users who left
-        self.sort_note_label = QLabel("<span style='color: gray; font-size: 11px;'>Note: Users who left the channel are always placed at the bottom of the list.</span>")
+        self.sort_note_label = QLabel("Note: Users who left the channel are always placed at the bottom of the list.")
+        self.sort_note_label.setObjectName("MutedNote")
+        self.sort_note_label.setWordWrap(True)
         speakers_layout.addWidget(self.sort_note_label)
 
         # Row 2: Speaker fade duration (0-60s)
         fade_layout = QHBoxLayout()
+        fade_layout.setSpacing(10)
         self.fade_label = QLabel("Keep recent speakers highlighted (fade duration):")
         fade_layout.addWidget(self.fade_label)
         self.speaker_fade_slider = QSlider(Qt.Orientation.Horizontal)
@@ -353,7 +422,9 @@ class SettingsWindow(QWidget):
         self.speaker_fade_slider.setValue(int(self.config.get("speaker_fade_duration", 5)))
         fade_val = self.speaker_fade_slider.value()
         self.speaker_fade_val_label = QLabel(f"{fade_val}s" if fade_val > 0 else "0s (Off)")
+        self.speaker_fade_val_label.setObjectName("ValueBadge")
         self.speaker_fade_val_label.setMinimumWidth(60)
+        self.speaker_fade_val_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
         def on_fade_slider_changed(val):
             self.speaker_fade_val_label.setText(f"{val}s" if val > 0 else "0s (Off)")
@@ -366,39 +437,46 @@ class SettingsWindow(QWidget):
 
         # Row 3: Nickname cleaning (brackets & prefix list)
         nick_layout = QHBoxLayout()
+        nick_layout.setSpacing(10)
         self.strip_brackets_checkbox = QCheckBox("Remove all bracket tags ([...], (...), {...})")
         self.strip_brackets_checkbox.setChecked(self.config.get("strip_bracket_tags", False))
         self.strip_brackets_checkbox.toggled.connect(self._on_change)
         nick_layout.addWidget(self.strip_brackets_checkbox)
-        nick_layout.addSpacing(20)
+        nick_layout.addStretch()
 
-        self.nick_prefix_btn = QPushButton("Nick Prefixes...")
-        self.nick_prefix_btn.clicked.connect(self._open_prefix_window)
-        nick_layout.addWidget(self.nick_prefix_btn)
-        
         prefix_count = len(self.config.get("nickname_prefixes", []))
         self.prefix_count_label = QLabel(f"({prefix_count} custom)" if prefix_count > 0 else "")
+        self.prefix_count_label.setObjectName("SectionMeta")
         nick_layout.addWidget(self.prefix_count_label)
-        nick_layout.addStretch()
+
+        self.nick_prefix_btn = QPushButton("Nick Prefixes...")
+        self.nick_prefix_btn.setObjectName("ActionBtn")
+        self.nick_prefix_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.nick_prefix_btn.clicked.connect(self._open_prefix_window)
+        nick_layout.addWidget(self.nick_prefix_btn)
         speakers_layout.addLayout(nick_layout)
 
         self.speakers_group.setLayout(speakers_layout)
         layout.addWidget(self.speakers_group)
-        
+
         # TTS Settings
         from tts_manager import check_tts_status, get_tts_manager
         preferred_player = self.config.get("tts_audio_player", "auto")
         tts_status = check_tts_status(preferred_player)
-        
+
         self.tts_group = QGroupBox("Text-to-Speech (TTS)")
         tts_layout = QVBoxLayout()
-        
+        tts_layout.setSpacing(10)
+
         tts_header_layout = QHBoxLayout()
+        tts_header_layout.setSpacing(10)
         self.tts_checkbox = QCheckBox("Enable TTS Voice Announcements")
         self.tts_checkbox.setChecked(self.config.get("tts_enabled", False))
-        
+
         self.tts_status_label = QLabel()
+        self.tts_status_label.setObjectName("StatusPill")
         self.install_tts_btn = QPushButton("Install edge-tts")
+        self.install_tts_btn.setObjectName("PrimaryBtn")
         self.install_tts_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.install_tts_btn.setVisible(False)
 
@@ -436,10 +514,11 @@ class SettingsWindow(QWidget):
                 if auto_enable_on_ready:
                     self.tts_checkbox.setChecked(True)
                 is_recommended = p_type in ("mpv", "ffplay", "win32_mci")
-                badge_color = "#4caf50" if is_recommended else "#ffb74d"
                 rec_note = tr("settings.tts_rec_badge", " ★ Recommended") if p_type in ("mpv", "ffplay") else (tr("settings.tts_fallback_badge", " (Fallback)") if sys.platform != "win32" else "")
                 self.tts_status_label.setText(tr("settings.tts_status_ready", "✓ Ready — Active engine: <b>{engine}</b>{rec}", engine=p_desc, rec=rec_note))
-                self.tts_status_label.setStyleSheet(f"color: {badge_color}; font-size: 11px;")
+                self.tts_status_label.setProperty("state", "connected" if is_recommended else "warn")
+                self.tts_status_label.style().unpolish(self.tts_status_label)
+                self.tts_status_label.style().polish(self.tts_status_label)
                 if p_bin and p_bin != "win32_mci":
                     self.tts_status_label.setToolTip(f"Executable: {p_bin}")
                 else:
@@ -471,7 +550,9 @@ class SettingsWindow(QWidget):
                     self.tts_status_label.setText(
                         "⚠ Cause: missing <b>edge-tts</b> module and audio player (<b>mpv</b> / <b>pw-play</b> / <b>paplay</b>)"
                     )
-                self.tts_status_label.setStyleSheet("color: #e57373; font-size: 11px;")
+                self.tts_status_label.setProperty("state", "error")
+                self.tts_status_label.style().unpolish(self.tts_status_label)
+                self.tts_status_label.style().polish(self.tts_status_label)
                 self.tts_status_label.setToolTip("")
 
         self.tts_update_status_fn = lambda: update_tts_status_ui(check_tts_status(self.tts_player_combo.currentData() if hasattr(self, 'tts_player_combo') else self.config.get("tts_audio_player", "auto")))
@@ -516,15 +597,15 @@ class SettingsWindow(QWidget):
         self.tts_checkbox.toggled.connect(self._on_change)
         tts_header_layout.addWidget(self.tts_checkbox)
         tts_header_layout.addWidget(self.install_tts_btn)
-        tts_header_layout.addSpacing(10)
-        tts_header_layout.addWidget(self.tts_status_label)
         tts_header_layout.addStretch()
+        tts_header_layout.addWidget(self.tts_status_label)
         tts_layout.addLayout(tts_header_layout)
 
         # Linux-only Audio Engine Switcher & Recommendations Info Popup
         if sys.platform != "win32":
             available_players = tts_status.get("available_players", [])
             player_row_layout = QHBoxLayout()
+            player_row_layout.setSpacing(10)
             self.tts_engine_label = QLabel("Audio Engine (Linux):")
             player_row_layout.addWidget(self.tts_engine_label)
 
@@ -559,6 +640,7 @@ class SettingsWindow(QWidget):
             player_row_layout.addWidget(self.tts_player_combo)
 
             self.tts_player_info_btn = QPushButton("Which engine is best?")
+            self.tts_player_info_btn.setObjectName("ActionBtn")
             info_icon = QIcon.fromTheme(
                 "dialog-information",
                 self.style().standardIcon(QStyle.StandardPixmap.SP_MessageBoxInformation),
@@ -576,7 +658,7 @@ class SettingsWindow(QWidget):
                 if det_list:
                     detected_html = "".join(
                         f"&bull; <b>{pt}</b> (<code>{pb}</code>)"
-                        + (f" &mdash; <span style='color:#4caf50;'><b>{active_badge}</b></span>" if pt == active_p else "")
+                        + (f" &mdash; <span style='color:#4ADE80;'><b>{active_badge}</b></span>" if pt == active_p else "")
                         + "<br>"
                         for pt, pb in det_list
                     )
@@ -594,91 +676,91 @@ class SettingsWindow(QWidget):
             player_row_layout.addWidget(self.tts_player_info_btn)
             player_row_layout.addStretch()
             tts_layout.addLayout(player_row_layout)
-        
+
         if sys.platform == "win32":
             note_text = "Note: Uses high-quality voices over the internet. Requires 'edge-tts' Python module (supports built-in Windows audio or mpv.exe)."
         else:
             note_text = "Note: Uses high-quality voices over the internet. Requires 'edge-tts' and an audio player (mpv, ffplay, pw-play, paplay, or gst-play-1.0)."
         self.tts_info_label = QLabel(note_text)
-        font = self.tts_info_label.font()
-        font.setPointSize(font.pointSize() - 2)
-        self.tts_info_label.setFont(font)
-        self.tts_info_label.setStyleSheet("color: gray;")
+        self.tts_info_label.setObjectName("DimNote")
         self.tts_info_label.setWordWrap(True)
         tts_layout.addWidget(self.tts_info_label)
-        
+
         # Join & Leave Event TTS
         events_layout = QHBoxLayout()
-        
+        events_layout.setSpacing(10)
+
         self.tts_join_checkbox = QCheckBox("Announce Join:")
         self.tts_join_checkbox.setChecked(self.config.get("tts_join_enabled", True))
         self.tts_join_checkbox.toggled.connect(self._on_change)
         events_layout.addWidget(self.tts_join_checkbox)
-        
+
         self.tts_join_text = QLineEdit()
         self.tts_join_text.setMaxLength(40)
         self.tts_join_text.setValidator(QRegularExpressionValidator(QRegularExpression(r"^[A-Za-z0-9.,!? %ąćęłńóśźżĄĆĘŁŃÓŚŹŻ-]{0,40}$")))
         self.tts_join_text.setText(self.config.get("tts_join_text", "%NICK joined"))
         self.tts_join_text.textChanged.connect(self._on_change)
         events_layout.addWidget(self.tts_join_text)
-        
-        events_layout.addSpacing(20)
-        
+
+        events_layout.addSpacing(12)
+
         self.tts_leave_checkbox = QCheckBox("Announce Leave:")
         self.tts_leave_checkbox.setChecked(self.config.get("tts_leave_enabled", False))
         self.tts_leave_checkbox.toggled.connect(self._on_change)
         events_layout.addWidget(self.tts_leave_checkbox)
-        
+
         self.tts_leave_text = QLineEdit()
         self.tts_leave_text.setMaxLength(40)
         self.tts_leave_text.setValidator(QRegularExpressionValidator(QRegularExpression(r"^[A-Za-z0-9.,!? %ąćęłńóśźżĄĆĘŁŃÓŚŹŻ-]{0,40}$")))
         self.tts_leave_text.setText(self.config.get("tts_leave_text", "%NICK left"))
         self.tts_leave_text.textChanged.connect(self._on_change)
         events_layout.addWidget(self.tts_leave_text)
-        
+
         tts_layout.addLayout(events_layout)
-        
+
         # Variable Info Label
         self.var_info_label = QLabel("Use %NICK in the text above to insert the user's name.")
-        var_font = self.var_info_label.font()
-        var_font.setPointSize(var_font.pointSize() - 2)
-        self.var_info_label.setFont(var_font)
-        self.var_info_label.setStyleSheet("color: gray;")
+        self.var_info_label.setObjectName("DimNote")
         tts_layout.addWidget(self.var_info_label)
 
-        # Nickname formatting & Pronunciation layout
-        tts_pronunciation_layout = QHBoxLayout()
-        
+        # Nickname formatting & Pronunciation layout (2 balanced rows to prevent horizontal clipping)
+        tts_pron_row1 = QHBoxLayout()
+        tts_pron_row1.setSpacing(14)
+
         self.tts_lowercase_checkbox = QCheckBox("Convert to lowercase (better pronunciation of ALL-CAPS)")
         self.tts_lowercase_checkbox.setChecked(self.config.get("tts_lowercase", True))
         self.tts_lowercase_checkbox.setToolTip("Converts uppercase letters to lowercase so TTS reads words smoothly instead of spelling letters out.")
         self.tts_lowercase_checkbox.toggled.connect(self._on_change)
-        tts_pronunciation_layout.addWidget(self.tts_lowercase_checkbox)
-        
-        tts_pronunciation_layout.addSpacing(15)
-        
+        tts_pron_row1.addWidget(self.tts_lowercase_checkbox)
+
         self.tts_replace_digits_checkbox = QCheckBox("Replace digits with letters (1337)")
         self.tts_replace_digits_checkbox.setChecked(self.config.get("tts_replace_digits", True))
         self.tts_replace_digits_checkbox.setToolTip("Replaces numbers with corresponding letters (e.g. 1->i, 3->e, 4->a) before reading.")
         self.tts_replace_digits_checkbox.toggled.connect(self._on_change)
-        tts_pronunciation_layout.addWidget(self.tts_replace_digits_checkbox)
-        
+        tts_pron_row1.addWidget(self.tts_replace_digits_checkbox)
+        tts_pron_row1.addStretch()
+        tts_layout.addLayout(tts_pron_row1)
+
+        tts_pron_row2 = QHBoxLayout()
+        tts_pron_row2.setSpacing(10)
+
         self.tts_digits_btn = QPushButton("Digit Substitutions...")
+        self.tts_digits_btn.setObjectName("ActionBtn")
+        self.tts_digits_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.tts_digits_btn.setToolTip("Configure number-to-letter replacements (0-9)")
         self.tts_digits_btn.clicked.connect(self._open_digits_window)
         self.tts_digits_btn.setEnabled(self.tts_replace_digits_checkbox.isChecked())
         self.tts_replace_digits_checkbox.toggled.connect(self.tts_digits_btn.setEnabled)
-        tts_pronunciation_layout.addWidget(self.tts_digits_btn)
-        
-        tts_pronunciation_layout.addSpacing(10)
-        
+        tts_pron_row2.addWidget(self.tts_digits_btn)
+
         self.tts_alias_btn = QPushButton("TTS Aliases...")
+        self.tts_alias_btn.setObjectName("ActionBtn")
+        self.tts_alias_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.tts_alias_btn.setToolTip("Configure custom word/name pronunciation aliases")
         self.tts_alias_btn.clicked.connect(self._open_alias_window)
-        tts_pronunciation_layout.addWidget(self.tts_alias_btn)
-        
-        tts_pronunciation_layout.addStretch()
-        tts_layout.addLayout(tts_pronunciation_layout)
+        tts_pron_row2.addWidget(self.tts_alias_btn)
+        tts_pron_row2.addStretch()
+        tts_layout.addLayout(tts_pron_row2)
         
         # Enable/disable sub-options based on master checkbox
         def update_tts_children(enabled):
@@ -700,14 +782,13 @@ class SettingsWindow(QWidget):
         update_tts_children(self.tts_checkbox.isChecked())
         
         tts_sliders_layout = QHBoxLayout()
+        tts_sliders_layout.setSpacing(10)
         self.tts_delay_label = QLabel("Read Delay:")
         self.tts_delay_slider = QSlider(Qt.Orientation.Horizontal)
         self.tts_delay_slider.setMinimum(0)
         self.tts_delay_slider.setMaximum(3000)
         self.tts_delay_slider.setSingleStep(250)
-        self.tts_delay_slider.setTickInterval(250)
-        self.tts_delay_slider.setTickPosition(QSlider.TickPosition.TicksBelow)
-        
+
         def on_tts_slider_changed(val):
             snapped = round(val / 250) * 250
             if snapped != val:
@@ -716,22 +797,25 @@ class SettingsWindow(QWidget):
                 self.tts_delay_slider.blockSignals(False)
             self.tts_delay_val_label.setText(f"{snapped} ms")
             self._on_change()
-            
+
         self.tts_delay_slider.valueChanged.connect(on_tts_slider_changed)
-        
+
         current_tts_delay = self.config.get("tts_delay_ms", 0)
         self.tts_delay_val_label = QLabel(f"{current_tts_delay} ms")
-        self.tts_delay_val_label.setMinimumWidth(60)
+        self.tts_delay_val_label.setObjectName("ValueBadge")
+        self.tts_delay_val_label.setMinimumWidth(58)
+        self.tts_delay_val_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.tts_delay_slider.blockSignals(True)
         self.tts_delay_slider.setValue(current_tts_delay)
         self.tts_delay_slider.blockSignals(False)
-        
+
         self.tts_delay_slider.setEnabled(self.tts_checkbox.isChecked())
         self.tts_checkbox.toggled.connect(self.tts_delay_slider.setEnabled)
-        
+
         tts_sliders_layout.addWidget(self.tts_delay_label)
         tts_sliders_layout.addWidget(self.tts_delay_slider)
         tts_sliders_layout.addWidget(self.tts_delay_val_label)
+        tts_sliders_layout.addSpacing(16)
         
         # Voice selection
         tts_voice_layout = QHBoxLayout()
@@ -798,42 +882,51 @@ class SettingsWindow(QWidget):
         tts_voice_layout.addWidget(self.tts_test_nick)
         
         self.tts_test_btn = QPushButton("Test")
-        self.tts_test_btn.setFixedWidth(60)
+        self.tts_test_btn.setObjectName("PrimaryBtn")
+        self.tts_test_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.tts_test_btn.setMinimumWidth(76)
         self.tts_test_btn.clicked.connect(self._test_voice)
         self.tts_test_btn.setEnabled(self.tts_checkbox.isChecked())
         self.tts_checkbox.toggled.connect(self.tts_test_btn.setEnabled)
         tts_voice_layout.addWidget(self.tts_test_btn)
         tts_voice_layout.addStretch()
-        
+
         tts_layout.addLayout(tts_voice_layout)
-        
+
         self.tts_vol_label = QLabel("Volume:")
         self.tts_vol_slider = QSlider(Qt.Orientation.Horizontal)
         self.tts_vol_slider.setMinimum(0)
         self.tts_vol_slider.setMaximum(100)
         self.tts_vol_slider.setSingleStep(5)
-        self.tts_vol_slider.setTickInterval(10)
-        self.tts_vol_slider.setTickPosition(QSlider.TickPosition.TicksBelow)
-        
+
         current_tts_vol = self.config.get("tts_volume", 80)
         self.tts_vol_val_label = QLabel(f"{current_tts_vol}%")
-        self.tts_vol_val_label.setMinimumWidth(60)
+        self.tts_vol_val_label.setObjectName("ValueBadge")
+        self.tts_vol_val_label.setMinimumWidth(44)
+        self.tts_vol_val_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.tts_vol_slider.blockSignals(True)
         self.tts_vol_slider.setValue(current_tts_vol)
         self.tts_vol_slider.blockSignals(False)
         self.tts_vol_slider.valueChanged.connect(lambda v: self.tts_vol_val_label.setText(f"{v}%"))
         self.tts_vol_slider.valueChanged.connect(self._on_change)
-        
+
         self.tts_vol_slider.setEnabled(self.tts_checkbox.isChecked())
         self.tts_checkbox.toggled.connect(self.tts_vol_slider.setEnabled)
-        
+
         tts_sliders_layout.addWidget(self.tts_vol_label)
         tts_sliders_layout.addWidget(self.tts_vol_slider)
         tts_sliders_layout.addWidget(self.tts_vol_val_label)
         tts_layout.addLayout(tts_sliders_layout)
 
-        # Ducking controls (lower TTS volume while someone is actively speaking)
+        # Ducking controls inside a nested SubCard
+        duck_card = QFrame()
+        duck_card.setObjectName("SubCard")
+        duck_card_layout = QVBoxLayout(duck_card)
+        duck_card_layout.setContentsMargins(12, 10, 12, 10)
+        duck_card_layout.setSpacing(8)
+
         duck_enable_layout = QHBoxLayout()
+        duck_enable_layout.setSpacing(10)
         self.tts_duck_checkbox = QCheckBox("Duck TTS volume when someone is speaking (real audio)")
         self.tts_duck_checkbox.setChecked(self.config.get("tts_ducking_enabled", True))
         self.tts_duck_checkbox.setToolTip(
@@ -842,20 +935,30 @@ class SettingsWindow(QWidget):
         self.tts_duck_checkbox.toggled.connect(self._on_change)
         duck_enable_layout.addWidget(self.tts_duck_checkbox)
         duck_enable_layout.addStretch()
-        tts_layout.addLayout(duck_enable_layout)
+
+        self.tts_duck_test_btn = QPushButton("Test Ducking")
+        self.tts_duck_test_btn.setObjectName("ActionBtn")
+        self.tts_duck_test_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.tts_duck_test_btn.setToolTip(
+            "Plays a test announcement and simulates someone speaking in the middle so you can hear the ducking level."
+        )
+        self.tts_duck_test_btn.clicked.connect(self._test_ducking)
+        duck_enable_layout.addWidget(self.tts_duck_test_btn)
+        duck_card_layout.addLayout(duck_enable_layout)
 
         duck_vol_layout = QHBoxLayout()
+        duck_vol_layout.setSpacing(10)
         self.tts_duck_vol_label = QLabel("Ducking volume:")
         self.tts_duck_vol_slider = QSlider(Qt.Orientation.Horizontal)
         self.tts_duck_vol_slider.setMinimum(0)
         self.tts_duck_vol_slider.setMaximum(100)
         self.tts_duck_vol_slider.setSingleStep(5)
-        self.tts_duck_vol_slider.setTickInterval(10)
-        self.tts_duck_vol_slider.setTickPosition(QSlider.TickPosition.TicksBelow)
 
         current_duck_pct = self.config.get("tts_duck_volume_pct", 25)
         self.tts_duck_vol_val_label = QLabel()
-        self.tts_duck_vol_val_label.setMinimumWidth(95)
+        self.tts_duck_vol_val_label.setObjectName("ValueBadge")
+        self.tts_duck_vol_val_label.setMinimumWidth(100)
+        self.tts_duck_vol_val_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
         def _update_duck_vol_label(*_):
             pct = self.tts_duck_vol_slider.value()
@@ -873,9 +976,10 @@ class SettingsWindow(QWidget):
         duck_vol_layout.addWidget(self.tts_duck_vol_label)
         duck_vol_layout.addWidget(self.tts_duck_vol_slider)
         duck_vol_layout.addWidget(self.tts_duck_vol_val_label)
-        tts_layout.addLayout(duck_vol_layout)
+        duck_card_layout.addLayout(duck_vol_layout)
 
         duck_probe_layout = QHBoxLayout()
+        duck_probe_layout.setSpacing(10)
         self.tts_duck_release_label = QLabel("Probing / release time:")
         self.tts_duck_release_spin = QSpinBox()
         self.tts_duck_release_spin.setRange(20, 500)
@@ -887,21 +991,14 @@ class SettingsWindow(QWidget):
         )
         self.tts_duck_release_spin.valueChanged.connect(self._on_change)
         self.duck_probe_hint_label = QLabel("(Recommended: 60–100 ms, test)")
-        self.duck_probe_hint_label.setStyleSheet("color: gray; font-size: 11px;")
+        self.duck_probe_hint_label.setObjectName("MutedNote")
 
         duck_probe_layout.addWidget(self.tts_duck_release_label)
         duck_probe_layout.addWidget(self.tts_duck_release_spin)
         duck_probe_layout.addWidget(self.duck_probe_hint_label)
         duck_probe_layout.addStretch()
-
-        self.tts_duck_test_btn = QPushButton("Test Ducking")
-        self.tts_duck_test_btn.setToolTip(
-            "Plays a test announcement and simulates someone speaking in the middle so you can hear the ducking level."
-        )
-        self.tts_duck_test_btn.clicked.connect(self._test_ducking)
-        duck_probe_layout.addWidget(self.tts_duck_test_btn)
-
-        tts_layout.addLayout(duck_probe_layout)
+        duck_card_layout.addLayout(duck_probe_layout)
+        tts_layout.addWidget(duck_card)
 
         def _sync_duck_enabled(*_):
             from tts_manager import find_audio_player, supports_live_ducking
@@ -928,24 +1025,31 @@ class SettingsWindow(QWidget):
         self.tts_duck_checkbox.toggled.connect(_sync_duck_enabled)
         if hasattr(self, "tts_player_combo"):
             self.tts_player_combo.currentIndexChanged.connect(_sync_duck_enabled)
-        
-        # Cache controls
+
+        # Cache controls inside a nested SubCard
+        cache_card = QFrame()
+        cache_card.setObjectName("SubCard")
+        cache_card_layout = QVBoxLayout(cache_card)
+        cache_card_layout.setContentsMargins(12, 10, 12, 10)
+        cache_card_layout.setSpacing(6)
+
         tts_cache_layout = QHBoxLayout()
+        tts_cache_layout.setSpacing(10)
         from tts_manager import get_tts_manager
         tts_manager = get_tts_manager(self.config)
         size_mb = tts_manager.get_cache_size()
         self._last_cache_size_mb = size_mb
-        
+
         self.cache_size_label = QLabel(f"Cache size: {size_mb:.2f} MB")
-        self.cache_size_label.setFixedWidth(140)
+        self.cache_size_label.setObjectName("ValueBadge")
         tts_cache_layout.addWidget(self.cache_size_label)
-        
+
         self.cache_retention_checkbox = QCheckBox("Auto-clear older than:")
         retention_days = self.config.get("tts_cache_retention_days", 30)
         self.cache_retention_checkbox.setChecked(retention_days > 0)
         self.cache_retention_checkbox.toggled.connect(self._on_change)
         tts_cache_layout.addWidget(self.cache_retention_checkbox)
-        
+
         self.cache_retention_spin = QSpinBox()
         self.cache_retention_spin.setRange(1, 365)
         self.cache_retention_spin.setValue(retention_days if retention_days > 0 else 30)
@@ -954,66 +1058,73 @@ class SettingsWindow(QWidget):
         self.cache_retention_spin.valueChanged.connect(self._on_change)
         self.cache_retention_checkbox.toggled.connect(self.cache_retention_spin.setEnabled)
         tts_cache_layout.addWidget(self.cache_retention_spin)
-        
+
         tts_cache_layout.addStretch()
-        
+
         self.clear_cache_btn = QPushButton("Clear Cache")
+        self.clear_cache_btn.setObjectName("DangerBtn")
+        self.clear_cache_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.clear_cache_btn.clicked.connect(self._clear_tts_cache)
         tts_cache_layout.addWidget(self.clear_cache_btn)
-        
+
         self.open_cache_btn = QPushButton("Open Folder")
+        self.open_cache_btn.setObjectName("ActionBtn")
+        self.open_cache_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.open_cache_btn.clicked.connect(self._open_cache_folder)
         tts_cache_layout.addWidget(self.open_cache_btn)
-        
-        tts_layout.addLayout(tts_cache_layout)
-        
+
+        cache_card_layout.addLayout(tts_cache_layout)
+
         # Path label
         cache_path = get_tts_manager(self.config).cache_dir
         self._cache_path_str = cache_path
-        self.cache_path_label = QLabel(f"<span style='color: gray; font-size: 10px;'>Path: {cache_path}</span>")
-        tts_layout.addWidget(self.cache_path_label)
-        
+        self.cache_path_label = QLabel(f"Path: {cache_path}")
+        self.cache_path_label.setObjectName("DimNote")
+        self.cache_path_label.setWordWrap(True)
+        cache_card_layout.addWidget(self.cache_path_label)
+        tts_layout.addWidget(cache_card)
+
         self.tts_group.setLayout(tts_layout)
         layout.addWidget(self.tts_group)
-        
+
         # Overlays
         self.monitors_group = QGroupBox("Overlays")
         monitors_group_layout = QVBoxLayout()
-        
+        monitors_group_layout.setSpacing(10)
+
         monitors_layout = QHBoxLayout()
+        monitors_layout.setSpacing(12)
         self.monitor_checkboxes = {}
         for index in range(1, 5):
             overlay_id = str(index)
             mon_cfg = self.config.get("overlay_ids", {}).get(overlay_id, {})
-            
+
             cb = QCheckBox(f"Enable Overlay {overlay_id}")
             cb.setChecked(mon_cfg.get("enabled", False))
             cb.toggled.connect(self._on_change)
             self.monitor_checkboxes[overlay_id] = cb
             monitors_layout.addWidget(cb)
-            
+
         monitors_layout.addStretch()
         self.reset_positions_btn = QPushButton("Reset overlay positions")
+        self.reset_positions_btn.setObjectName("ActionBtn")
         self.reset_positions_btn.setToolTip("Place all overlays side-by-side in the center of the primary monitor.")
         self.reset_positions_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.reset_positions_btn.clicked.connect(self._on_reset_positions_clicked)
         monitors_layout.addWidget(self.reset_positions_btn)
-            
+
         monitors_group_layout.addLayout(monitors_layout)
 
-        # Polling and Width Settings
-        width_layout = QHBoxLayout()
-        
-        # Poll interval
+        # Poll interval row
+        poll_layout = QHBoxLayout()
+        poll_layout.setSpacing(10)
         self.poll_label = QLabel("Active Window Check Interval:")
         self.poll_slider = QSlider(Qt.Orientation.Horizontal)
         min_poll = 50 if sys.platform == "win32" else 200
         self.poll_slider.setMinimum(min_poll)
         self.poll_slider.setMaximum(1000)
         self.poll_slider.setSingleStep(50)
-        self.poll_slider.setTickInterval(50)
-        self.poll_slider.setTickPosition(QSlider.TickPosition.TicksBelow)
-        
+
         def on_poll_slider_changed(val):
             snapped = max(min_poll, round(val / 50) * 50)
             if snapped != val:
@@ -1022,26 +1133,26 @@ class SettingsWindow(QWidget):
                 self.poll_slider.blockSignals(False)
             self.poll_val_label.setText(f"{snapped} ms")
             self._on_change()
-            
+
         self.poll_slider.valueChanged.connect(on_poll_slider_changed)
-        
+
         current_poll = max(min_poll, self.config.get("polling_interval_ms", 250))
         self.poll_val_label = QLabel(f"{current_poll} ms")
-        self.poll_val_label.setMinimumWidth(60)
+        self.poll_val_label.setObjectName("ValueBadge")
+        self.poll_val_label.setMinimumWidth(58)
+        self.poll_val_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.poll_slider.blockSignals(True)
         self.poll_slider.setValue(current_poll)
         self.poll_slider.blockSignals(False)
-        
-        width_layout.addWidget(self.poll_label)
-        width_layout.addWidget(self.poll_slider)
-        width_layout.addWidget(self.poll_val_label)
-        width_layout.addSpacing(20)
-        
-        # Dynamic width + right-anchor sub-option
-        dyn_width_col = QVBoxLayout()
-        dyn_width_col.setContentsMargins(0, 0, 0, 0)
-        dyn_width_col.setSpacing(2)
 
+        poll_layout.addWidget(self.poll_label)
+        poll_layout.addWidget(self.poll_slider)
+        poll_layout.addWidget(self.poll_val_label)
+        monitors_group_layout.addLayout(poll_layout)
+
+        # Dynamic width & Fixed width rows
+        dyn_row = QHBoxLayout()
+        dyn_row.setSpacing(16)
         self.dynamic_width_checkbox = QCheckBox("Dynamic Width (fit to text)")
         self.dynamic_width_checkbox.setChecked(self.config.get("dynamic_width", True))
         self.dynamic_width_checkbox.toggled.connect(self._on_change)
@@ -1056,34 +1167,35 @@ class SettingsWindow(QWidget):
         self.dynamic_width_right_anchor_checkbox.toggled.connect(self._on_change)
         self.dynamic_width_checkbox.toggled.connect(self.dynamic_width_right_anchor_checkbox.setEnabled)
 
-        sub_opt_layout = QHBoxLayout()
-        sub_opt_layout.setContentsMargins(18, 0, 0, 0)
-        sub_opt_layout.setSpacing(0)
-        sub_opt_layout.addWidget(self.dynamic_width_right_anchor_checkbox)
+        dyn_row.addWidget(self.dynamic_width_checkbox)
+        dyn_row.addWidget(self.dynamic_width_right_anchor_checkbox)
+        dyn_row.addStretch()
+        monitors_group_layout.addLayout(dyn_row)
 
-        dyn_width_col.addWidget(self.dynamic_width_checkbox)
-        dyn_width_col.addLayout(sub_opt_layout)
-        
+        fixed_w_row = QHBoxLayout()
+        fixed_w_row.setSpacing(10)
+        self.fixed_width_label = QLabel("Fixed Width:")
         self.fixed_width_slider = QSlider(Qt.Orientation.Horizontal)
         self.fixed_width_slider.setRange(50, 1000)
         self.fixed_width_slider.setValue(self.config.get("fixed_width", 200))
         self.fixed_width_val_label = QLabel(f"{self.fixed_width_slider.value()}px")
+        self.fixed_width_val_label.setObjectName("ValueBadge")
+        self.fixed_width_val_label.setMinimumWidth(48)
+        self.fixed_width_val_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.fixed_width_slider.valueChanged.connect(lambda v: self.fixed_width_val_label.setText(f"{v}px"))
         self.fixed_width_slider.valueChanged.connect(self._on_change)
-        
+
         self.fixed_width_slider.setEnabled(not self.dynamic_width_checkbox.isChecked())
         self.dynamic_width_checkbox.toggled.connect(lambda checked: self.fixed_width_slider.setEnabled(not checked))
-        
-        width_layout.addLayout(dyn_width_col)
-        self.fixed_width_label = QLabel("Fixed Width:")
-        width_layout.addWidget(self.fixed_width_label)
-        width_layout.addWidget(self.fixed_width_slider)
-        width_layout.addWidget(self.fixed_width_val_label)
-        
-        monitors_group_layout.addLayout(width_layout)
+
+        fixed_w_row.addWidget(self.fixed_width_label)
+        fixed_w_row.addWidget(self.fixed_width_slider)
+        fixed_w_row.addWidget(self.fixed_width_val_label)
+        monitors_group_layout.addLayout(fixed_w_row)
 
         # Opacity Sliders (Combined)
         opacity_layout = QHBoxLayout()
+        opacity_layout.setSpacing(10)
         self.opacity_normal_label = QLabel("Background Opacity (Normal Mode):")
         self.opacity_normal_slider = QSlider(Qt.Orientation.Horizontal)
         self.opacity_normal_slider.setRange(0, 100)
@@ -1091,7 +1203,10 @@ class SettingsWindow(QWidget):
         self.opacity_normal_slider.valueChanged.connect(self._update_opacity_normal_label)
         self.opacity_normal_slider.valueChanged.connect(self._on_change)
         self.opacity_normal_val_label = QLabel(f"{self.opacity_normal_slider.value()}%")
-        
+        self.opacity_normal_val_label.setObjectName("ValueBadge")
+        self.opacity_normal_val_label.setMinimumWidth(42)
+        self.opacity_normal_val_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
         self.opacity_move_label = QLabel("Opacity (Move Mode):")
         self.opacity_move_slider = QSlider(Qt.Orientation.Horizontal)
         self.opacity_move_slider.setRange(0, 100)
@@ -1099,69 +1214,100 @@ class SettingsWindow(QWidget):
         self.opacity_move_slider.valueChanged.connect(self._update_opacity_move_label)
         self.opacity_move_slider.valueChanged.connect(self._on_change)
         self.opacity_move_val_label = QLabel(f"{self.opacity_move_slider.value()}%")
-        
+        self.opacity_move_val_label.setObjectName("ValueBadge")
+        self.opacity_move_val_label.setMinimumWidth(42)
+        self.opacity_move_val_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
         opacity_layout.addWidget(self.opacity_normal_label)
         opacity_layout.addWidget(self.opacity_normal_slider)
         opacity_layout.addWidget(self.opacity_normal_val_label)
-        opacity_layout.addSpacing(20)
+        opacity_layout.addSpacing(16)
         opacity_layout.addWidget(self.opacity_move_label)
         opacity_layout.addWidget(self.opacity_move_slider)
         opacity_layout.addWidget(self.opacity_move_val_label)
         monitors_group_layout.addLayout(opacity_layout)
 
-        # Fonts & Colors (dedicated window)
-        appearance_layout = QHBoxLayout()
+        # Fonts & Colors inside a SubCard
+        appearance_card = QFrame()
+        appearance_card.setObjectName("SubCard")
+        appearance_layout = QHBoxLayout(appearance_card)
+        appearance_layout.setContentsMargins(12, 10, 12, 10)
+        appearance_layout.setSpacing(10)
         self.appearance_btn = QPushButton("Fonts & Colors...")
+        self.appearance_btn.setObjectName("ActionBtn")
+        self.appearance_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.appearance_btn.clicked.connect(self._open_appearance_window)
         appearance_layout.addWidget(self.appearance_btn)
         self.appearance_summary_label = QLabel()
-        self.appearance_summary_label.setStyleSheet("color: gray;")
+        self.appearance_summary_label.setObjectName("MutedNote")
         self._update_appearance_summary()
         appearance_layout.addWidget(self.appearance_summary_label)
         appearance_layout.addStretch()
-        monitors_group_layout.addLayout(appearance_layout)
+        monitors_group_layout.addWidget(appearance_card)
         self.appearance_dialog = None
 
-        # Misc Settings
-        misc_layout = QHBoxLayout()
+        # Misc Settings (split across 2 rows to prevent horizontal clipping)
+        misc_row1 = QHBoxLayout()
+        misc_row1.setSpacing(16)
         self.header_checkbox = QCheckBox("Show Title Header (Logo + Text)")
         self.header_checkbox.setChecked(self.config.get("show_header", True))
         self.header_checkbox.toggled.connect(self._on_change)
-        misc_layout.addWidget(self.header_checkbox)
-        
-        self.three_dots_checkbox = QCheckBox("Show Dots Indicator (number of dots indicates ID number of overlay)")
-        self.three_dots_checkbox.setChecked(self.config.get("show_three_dots", False))
-        self.three_dots_checkbox.toggled.connect(self._on_change)
-        misc_layout.addWidget(self.three_dots_checkbox)
-        
+        misc_row1.addWidget(self.header_checkbox)
+
         self.disable_blink_checkbox = QCheckBox("Disable border blinking on startup")
         self.disable_blink_checkbox.setChecked(self.config.get("disable_blink", False))
         self.disable_blink_checkbox.toggled.connect(self._on_change)
-        misc_layout.addWidget(self.disable_blink_checkbox)
-        
-        monitors_group_layout.addLayout(misc_layout)
-        
+        misc_row1.addWidget(self.disable_blink_checkbox)
+        misc_row1.addStretch()
+        monitors_group_layout.addLayout(misc_row1)
+
+        misc_row2 = QHBoxLayout()
+        self.three_dots_checkbox = QCheckBox("Show Dots Indicator (number of dots indicates ID number of overlay)")
+        self.three_dots_checkbox.setChecked(self.config.get("show_three_dots", False))
+        self.three_dots_checkbox.toggled.connect(self._on_change)
+        misc_row2.addWidget(self.three_dots_checkbox)
+        misc_row2.addStretch()
+        monitors_group_layout.addLayout(misc_row2)
+
         self.monitors_group.setLayout(monitors_group_layout)
         layout.addWidget(self.monitors_group)
-        
-        button_layout = QHBoxLayout()
-        self.version_label = QLabel(f"KOverlay v{APP_VERSION}")
-        self.version_label.setStyleSheet("color: gray; font-weight: bold;")
-        button_layout.addWidget(self.version_label)
-        button_layout.addStretch()
-        self.save_btn = QPushButton("Close")
-        self.save_btn.clicked.connect(self.accept)
-        button_layout.addWidget(self.save_btn)
-        
+
         layout.addStretch()
-        layout.addLayout(button_layout)
-        
-        # Only wrap full-width banner/note labels (never short inline row labels)
+
         self.retranslate_ui()
 
         self.scroll_area.setWidget(self.container_widget)
-        self.main_layout.addWidget(self.scroll_area)
+        self.main_layout.addWidget(self.scroll_area, stretch=1)
 
+        # Pinned OpenJBL-style Footer Bar
+        button_layout = QHBoxLayout()
+        button_layout.setContentsMargins(2, 0, 2, 0)
+        button_layout.setSpacing(8)
+        self.version_label = QLabel(f"KOverlay v{APP_VERSION}")
+        self.version_label.setObjectName("VersionLabel")
+        button_layout.addWidget(self.version_label)
+
+        footer_sep = QLabel("•")
+        footer_sep.setObjectName("VersionLabel")
+        button_layout.addWidget(footer_sep)
+
+        self.repo_label = QLabel(
+            "<a href='https://github.com/Arkanista/KOverlay' style='color:#60A5FA; text-decoration:none;'>GitHub: Arkanista/KOverlay</a>"
+        )
+        self.repo_label.setObjectName("RepoLinkLabel")
+        self.repo_label.setOpenExternalLinks(True)
+        self.repo_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        button_layout.addWidget(self.repo_label)
+
+        button_layout.addStretch()
+        self.save_btn = QPushButton("Close")
+        self.save_btn.setObjectName("PrimaryBtn")
+        self.save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.save_btn.clicked.connect(self.accept)
+        button_layout.addWidget(self.save_btn)
+        self.main_layout.addLayout(button_layout)
+
+        self._update_header_status_pill()
         self._fit_window_to_content()
         
         # Prevent accidental scrolling changes
@@ -1219,25 +1365,9 @@ class SettingsWindow(QWidget):
         try:
             if not hasattr(self, 'banner_label'):
                 return
-            if self._is_dark_theme():
-                bg_col = "rgba(30, 144, 255, 0.18)"
-                text_col = "#ffffff"
-                border_col = "rgba(59, 130, 246, 0.55)"
-            else:
-                bg_col = "#dbeafe"
-                text_col = "#1e3a8a"
-                border_col = "#3b82f6"
-
-            self.banner_label.setStyleSheet(f"""
-                QLabel {{
-                    background-color: {bg_col};
-                    color: {text_col};
-                    border: 1px solid {border_col};
-                    border-radius: 6px;
-                    padding: 10px 14px;
-                    font-size: 11pt;
-                }}
-            """)
+            self.banner_label.setStyleSheet(
+                "color: #F5F5F7; background: transparent; font-size: 12px;"
+            )
         except Exception:
             pass
 
@@ -1349,6 +1479,35 @@ class SettingsWindow(QWidget):
         if hasattr(self, 'discord_widget') and hasattr(self, 'backend_discord_radio'):
             self.discord_widget.setVisible(self.backend_discord_radio.isChecked())
             self._update_discord_ui()
+        self._update_header_status_pill()
+
+    def _update_header_status_pill(self):
+        if not hasattr(self, 'header_status_pill'):
+            return
+        from i18n import tr
+        if hasattr(self, 'backend_discord_radio') and self.backend_discord_radio.isChecked():
+            if self.config.get("discord_access_token", ""):
+                text = tr("settings.discord_status_auth", "Discord: Authorized (Local IPC)")
+                state = "connected"
+            else:
+                text = tr("settings.discord_status_unauth", "Discord: Not authorized")
+                state = "warn"
+        elif hasattr(self, 'backend_mumble_radio') and self.backend_mumble_radio.isChecked():
+            port = self.mumble_port_spin.value() if hasattr(self, 'mumble_port_spin') else self.config.get("mumble_port", 25640)
+            text = f"{tr('settings.backend_mumble', 'Mumble')} • IPC :{port}"
+            state = "info"
+        else:
+            api_key = self.api_key_input.text().strip() if hasattr(self, 'api_key_input') else self.config.get("api_key", "")
+            if api_key:
+                text = f"{tr('settings.backend_ts3', 'TeamSpeak 3')} • API Key"
+                state = "connected"
+            else:
+                text = f"{tr('settings.backend_ts3', 'TeamSpeak 3')} • No API Key"
+                state = "warn"
+        self.header_status_pill.setText(text)
+        self.header_status_pill.setProperty("state", state)
+        self.header_status_pill.style().unpolish(self.header_status_pill)
+        self.header_status_pill.style().polish(self.header_status_pill)
 
     def _update_discord_ui(self):
         from i18n import tr
@@ -1356,17 +1515,26 @@ class SettingsWindow(QWidget):
             token = self.config.get("discord_access_token", "")
             if token:
                 self.discord_status_label.setText(tr("settings.discord_status_auth", "Discord: Authorized (Local IPC)"))
+                self.discord_status_label.setProperty("state", "connected")
                 self.discord_auth_btn.setText(tr("settings.discord_btn_unauth", "Unauthorize Discord"))
+                self.discord_auth_btn.setObjectName("DangerBtn")
                 self.discord_auth_btn.setEnabled(True)
                 if hasattr(self, 'discord_reauth_btn'):
                     self.discord_reauth_btn.setVisible(True)
                     self.discord_reauth_btn.setEnabled(True)
             else:
                 self.discord_status_label.setText(tr("settings.discord_status_unauth", "Discord: Not authorized"))
+                self.discord_status_label.setProperty("state", "warn")
                 self.discord_auth_btn.setText(tr("settings.discord_btn_auth", "Authorize Discord"))
+                self.discord_auth_btn.setObjectName("PrimaryBtn")
                 self.discord_auth_btn.setEnabled(True)
                 if hasattr(self, 'discord_reauth_btn'):
                     self.discord_reauth_btn.setVisible(False)
+            self.discord_status_label.style().unpolish(self.discord_status_label)
+            self.discord_status_label.style().polish(self.discord_status_label)
+            self.discord_auth_btn.style().unpolish(self.discord_auth_btn)
+            self.discord_auth_btn.style().polish(self.discord_auth_btn)
+        self._update_header_status_pill()
 
     def _on_backend_toggled(self, checked=True):
         if not checked:
@@ -1672,6 +1840,7 @@ class SettingsWindow(QWidget):
             self.config["tts_replace_digits"] = self.tts_replace_digits_checkbox.isChecked()
 
         # Emit signal to inform main app to apply changes
+        self._update_header_status_pill()
         self.config_changed.emit()
         
     def _open_digits_window(self):
@@ -1700,12 +1869,12 @@ class SettingsWindow(QWidget):
     def retranslate_ui(self):
         from i18n import tr
         self.setWindowTitle(f"{tr('settings.title', 'KOverlay Settings')} — v{APP_VERSION}")
+        if hasattr(self, 'header_sub_label'):
+            self.header_sub_label.setText(f"{tr('settings.title', 'KOverlay Settings')} • v{APP_VERSION}")
         if hasattr(self, 'banner_label'):
             self.banner_label.setText(tr("settings.banner_important", "ℹ️ <b>Important:</b> KOverlay must remain running in the background (system tray) for the overlay to appear."))
         if hasattr(self, 'general_group'):
-            self.general_group.setTitle(tr("settings.group_general", "Voice Backend & Connection"))
-        if hasattr(self, 'language_label'):
-            self.language_label.setText(f"<b>{tr('settings.language', 'Language:')}</b>")
+            self.general_group.setTitle(tr("settings.group_general", "Voice Backend & Connection").upper().replace("&", "&&"))
         if hasattr(self, 'open_locales_btn'):
             self.open_locales_btn.setText(tr("settings.open_locales_btn", "Open Locales Folder"))
         if hasattr(self, 'voice_platform_label'):
@@ -1727,7 +1896,7 @@ class SettingsWindow(QWidget):
         if hasattr(self, 'discord_reauth_btn'):
             self.discord_reauth_btn.setText(tr("settings.discord_btn_reauth", "Re-authorize"))
         if hasattr(self, 'discord_channels_btn'):
-            self.discord_channels_btn.setText(tr("settings.discord_manage_channels", "Voice Channels & Order..."))
+            self.discord_channels_btn.setText(tr("settings.discord_manage_channels", "Voice Channels & Order...").replace("&", "&&"))
         self._update_discord_ui()
         if hasattr(self, 'discord_icons_checkbox'):
             self.discord_icons_checkbox.setText(tr("settings.discord_show_icons", "Show status icons (mute, deafen, etc.)"))
@@ -1749,13 +1918,13 @@ class SettingsWindow(QWidget):
         if hasattr(self, 'keywords_label'):
             self.keywords_label.setText(tr("settings.target_keywords", "Target Window Keywords (comma separated):"))
         if hasattr(self, 'history_group'):
-            self.history_group.setTitle(tr("settings.group_history", "Join/Leave History"))
+            self.history_group.setTitle(tr("settings.group_history", "Join/Leave History").upper())
         if hasattr(self, 'history_checkbox'):
             self.history_checkbox.setText(tr("settings.history_enable", "Enable Join/Leave History (🡅 / 🡇 indicators)"))
         if hasattr(self, 'history_dur_label'):
             self.history_dur_label.setText(tr("settings.history_duration", "Duration:"))
         if hasattr(self, 'speakers_group'):
-            self.speakers_group.setTitle(tr("settings.group_speakers", "User List & Speaking Behavior"))
+            self.speakers_group.setTitle(tr("settings.group_speakers", "User List & Speaking Behavior").upper().replace("&", "&&"))
         if hasattr(self, 'sorting_label'):
             self.sorting_label.setText(tr("settings.user_sorting", "User list sorting:"))
         if hasattr(self, 'sort_order_combo'):
@@ -1773,7 +1942,7 @@ class SettingsWindow(QWidget):
         if hasattr(self, 'users_suffix_label'):
             self.users_suffix_label.setText(tr("settings.users_suffix", "users"))
         if hasattr(self, 'sort_note_label'):
-            self.sort_note_label.setText(f"<span style='color: gray; font-size: 11px;'>{tr('settings.sort_note', 'Note: Users who left the channel are always placed at the bottom of the list.')}</span>")
+            self.sort_note_label.setText(tr('settings.sort_note', 'Note: Users who left the channel are always placed at the bottom of the list.'))
         if hasattr(self, 'fade_label'):
             self.fade_label.setText(tr("settings.fade_duration", "Keep recent speakers highlighted (fade duration):"))
         if hasattr(self, 'strip_brackets_checkbox'):
@@ -1781,7 +1950,7 @@ class SettingsWindow(QWidget):
         if hasattr(self, 'nick_prefix_btn'):
             self.nick_prefix_btn.setText(tr("settings.nick_prefixes_btn", "Nick Prefixes..."))
         if hasattr(self, 'tts_group'):
-            self.tts_group.setTitle(tr("settings.group_tts", "Text-to-Speech (TTS)"))
+            self.tts_group.setTitle(tr("settings.group_tts", "Text-to-Speech (TTS)").upper())
         if hasattr(self, 'tts_checkbox'):
             self.tts_checkbox.setText(tr("settings.tts_enable", "Enable TTS voice announcements"))
         if hasattr(self, 'tts_engine_label'):
@@ -1869,7 +2038,7 @@ class SettingsWindow(QWidget):
                 self.tts_info_label.setText(tr("settings.tts_note_linux", "Note: Uses high-quality voices over the internet. Requires 'edge-tts' and an audio player (mpv, ffplay, pw-play, paplay, or gst-play-1.0)."))
         if hasattr(self, 'cache_path_label'):
             p_str = getattr(self, '_cache_path_str', '')
-            self.cache_path_label.setText(f"<span style='color: gray; font-size: 10px;'>{tr('settings.tts_cache_path', 'Path: {path}', path=p_str)}</span>")
+            self.cache_path_label.setText(tr('settings.tts_cache_path', 'Path: {path}', path=p_str))
         if hasattr(self, 'cache_size_label'):
             self.cache_size_label.setText(tr("settings.tts_cache_size", "Cache size: {size} MB", size=f"{getattr(self, '_last_cache_size_mb', 0.0):.2f}"))
         if hasattr(self, 'cache_retention_checkbox'):
@@ -1879,7 +2048,7 @@ class SettingsWindow(QWidget):
         if hasattr(self, 'open_cache_btn'):
             self.open_cache_btn.setText(tr("settings.tts_open_folder", "Open Folder"))
         if hasattr(self, 'monitors_group'):
-            self.monitors_group.setTitle(tr("settings.group_overlays", "Overlays"))
+            self.monitors_group.setTitle(tr("settings.group_overlays", "Overlays").upper())
         if hasattr(self, 'monitor_checkboxes'):
             for oid, cb in self.monitor_checkboxes.items():
                 cb.setText(tr("settings.enable_overlay", "Enable Overlay {id}", id=oid))
@@ -1898,7 +2067,7 @@ class SettingsWindow(QWidget):
         if hasattr(self, 'opacity_move_label'):
             self.opacity_move_label.setText(tr("settings.opacity_move", "Opacity (Move Mode):"))
         if hasattr(self, 'appearance_btn'):
-            self.appearance_btn.setText(tr("settings.btn_fonts_colors", "Fonts & Colors..."))
+            self.appearance_btn.setText(tr("settings.btn_fonts_colors", "Fonts & Colors...").replace("&", "&&"))
         self._update_appearance_summary()
         if getattr(self, 'appearance_dialog', None) is not None:
             self.appearance_dialog.retranslate_ui()
@@ -1915,9 +2084,9 @@ class SettingsWindow(QWidget):
         if hasattr(self, 'container_widget'):
             self.container_widget.adjustSize()
             hint = self.container_widget.sizeHint()
-            target_w = max(1040, min(hint.width() + 48, 1320))
-            target_h = min(max(self.height(), hint.height() + 24), 820)
-            self.setMinimumWidth(min(target_w, 1120))
+            target_w = max(920, min(hint.width() + 56, 1120))
+            target_h = min(max(self.height(), hint.height() + 90), 860)
+            self.setMinimumWidth(840)
             self.resize(target_w, target_h)
 
     def _on_language_changed(self):
@@ -1979,10 +2148,12 @@ class SettingsWindow(QWidget):
         
         # Update cache size label after test (give worker time to download)
         from PyQt6 import sip
+        from i18n import tr
         def update_cache():
             if hasattr(self, "cache_size_label") and not sip.isdeleted(self.cache_size_label):
                 size_mb = get_tts_manager().get_cache_size()
-                self.cache_size_label.setText(f"Cache size: {size_mb:.2f} MB")
+                self._last_cache_size_mb = size_mb
+                self.cache_size_label.setText(tr("settings.tts_cache_size", "Cache size: {size} MB", size=f"{size_mb:.2f}"))
         # Poll a few times since TTS generation time varies
         self._schedule_ui_timer(2000, update_cache)
         self._schedule_ui_timer(5000, update_cache)

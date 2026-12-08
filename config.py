@@ -2,7 +2,7 @@ import json
 import os
 import sys
 
-APP_VERSION = "1.2.6"
+APP_VERSION = "1.2.7"
 
 if sys.platform == "win32":
     app_data = os.getenv("APPDATA") or os.path.expanduser("~")

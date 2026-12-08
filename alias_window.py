@@ -34,7 +34,12 @@ class AliasWindow(QWidget):
         self.aliases = current_aliases.copy() if current_aliases else {}
         self.aliases_result = self.aliases.copy()
 
+        import theme_manager
+        theme_manager.apply_openjbl_theme(self)
+
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(10)
 
         self.table = QTableWidget()
         self.table.setColumnCount(2)
@@ -44,9 +49,13 @@ class AliasWindow(QWidget):
 
         btn_layout = QHBoxLayout()
         self.add_btn = QPushButton(tr("settings.btn_add", "Add"))
+        self.add_btn.setObjectName("ActionBtn")
+        self.add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.add_btn.clicked.connect(self._add_row)
 
         self.del_btn = QPushButton(tr("settings.btn_delete", "Delete"))
+        self.del_btn.setObjectName("DangerBtn")
+        self.del_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.del_btn.clicked.connect(self._del_row)
 
         btn_layout.addWidget(self.add_btn)
@@ -55,8 +64,12 @@ class AliasWindow(QWidget):
 
         save_layout = QHBoxLayout()
         self.save_btn = QPushButton(tr("settings.btn_save", "Save"))
+        self.save_btn.setObjectName("PrimaryBtn")
+        self.save_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.save_btn.clicked.connect(self.accept)
         self.cancel_btn = QPushButton(tr("settings.btn_cancel", "Cancel"))
+        self.cancel_btn.setObjectName("ActionBtn")
+        self.cancel_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.cancel_btn.clicked.connect(self.reject)
 
         save_layout.addStretch()
