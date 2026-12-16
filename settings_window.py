@@ -60,6 +60,7 @@ class SettingsWindow(QWidget):
         header_bar = QFrame()
         header_bar.setObjectName("HeaderBar")
         header_bar.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.header_bar = header_bar
         header_l = QHBoxLayout(header_bar)
         header_l.setContentsMargins(16, 12, 16, 12)
         header_l.setSpacing(12)
@@ -91,6 +92,8 @@ class SettingsWindow(QWidget):
 
         self.language_combo = QComboBox()
         self.language_combo.setObjectName("LangSelector")
+        self.language_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.language_combo.setMinimumContentsLength(12)
         self.language_combo.setCursor(Qt.CursorShape.PointingHandCursor)
         for code, disp_name in get_available_languages().items():
             self.language_combo.addItem(f"{disp_name} ({code})", code)
@@ -113,7 +116,7 @@ class SettingsWindow(QWidget):
         self.scroll_area = QScrollArea()
         self.scroll_area.setWidgetResizable(True)
         self.scroll_area.setFrameShape(QScrollArea.Shape.NoFrame)
-        self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
 
         self.container_widget = QWidget()
         self.container_widget.setObjectName("ScrollBody")
@@ -206,36 +209,41 @@ class SettingsWindow(QWidget):
         mumble_layout.addStretch()
         backend_sub_layout.addWidget(self.mumble_widget)
 
-        # 3. Discord Widget (2 rows so translations never overflow horizontally)
+        # 3. Discord Widget (3 compact rows so translations never overflow horizontally)
         self.discord_widget = QWidget()
         discord_layout = QVBoxLayout(self.discord_widget)
         discord_layout.setContentsMargins(0, 0, 0, 0)
         discord_layout.setSpacing(8)
 
-        discord_row1 = QHBoxLayout()
-        discord_row1.setSpacing(8)
+        discord_row1a = QHBoxLayout()
+        discord_row1a.setSpacing(8)
         self.discord_status_label = QLabel("Discord connects automatically via local IPC.")
         self.discord_status_label.setObjectName("StatusPill")
-        discord_row1.addWidget(self.discord_status_label)
+        discord_row1a.addWidget(self.discord_status_label)
+        discord_row1a.addStretch()
+
+        self.discord_channels_btn = QPushButton("Voice Channels & Order...")
+        self.discord_channels_btn.setObjectName("ActionBtn")
+        self.discord_channels_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.discord_channels_btn.clicked.connect(self.discord_manage_channels_requested.emit)
+        discord_row1a.addWidget(self.discord_channels_btn)
+        discord_layout.addLayout(discord_row1a)
+
+        discord_row1b = QHBoxLayout()
+        discord_row1b.setSpacing(8)
         self.discord_auth_btn = QPushButton("Authorize Discord")
         self.discord_auth_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.discord_auth_btn.clicked.connect(self._on_discord_auth_btn_clicked)
-        discord_row1.addWidget(self.discord_auth_btn)
+        discord_row1b.addWidget(self.discord_auth_btn)
 
         self.discord_reauth_btn = QPushButton("Re-authorize")
         self.discord_reauth_btn.setObjectName("ActionBtn")
         self.discord_reauth_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.discord_reauth_btn.setToolTip("Request a fresh Discord authorization token without unauthorizing first.")
         self.discord_reauth_btn.clicked.connect(self._start_discord_authorization)
-        discord_row1.addWidget(self.discord_reauth_btn)
-
-        self.discord_channels_btn = QPushButton("Voice Channels & Order...")
-        self.discord_channels_btn.setObjectName("ActionBtn")
-        self.discord_channels_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.discord_channels_btn.clicked.connect(self.discord_manage_channels_requested.emit)
-        discord_row1.addWidget(self.discord_channels_btn)
-        discord_row1.addStretch()
-        discord_layout.addLayout(discord_row1)
+        discord_row1b.addWidget(self.discord_reauth_btn)
+        discord_row1b.addStretch()
+        discord_layout.addLayout(discord_row1b)
 
         discord_row2 = QHBoxLayout()
         discord_row2.setSpacing(8)
@@ -361,7 +369,9 @@ class SettingsWindow(QWidget):
         row1_layout.addWidget(self.sorting_label)
 
         self.sort_order_combo = QComboBox()
-        self.sort_order_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.sort_order_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.sort_order_combo.setMinimumContentsLength(26)
+        self.sort_order_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.sort_order_combo.addItem("Alphabetical (recent speakers on top while fading)", "alphabetical_fading_top")
         self.sort_order_combo.addItem("Recent speakers on top (most recent first)", "recent_speakers")
         self.sort_order_combo.addItem("Alphabetical (speakers in-place)", "alphabetical")
@@ -380,8 +390,7 @@ class SettingsWindow(QWidget):
             self.sort_order_combo.setCurrentIndex(0)
 
         self.sort_order_combo.currentIndexChanged.connect(self._on_change)
-        row1_layout.addWidget(self.sort_order_combo)
-        row1_layout.addStretch()
+        row1_layout.addWidget(self.sort_order_combo, stretch=1)
         speakers_layout.addLayout(row1_layout)
 
         # Row 1b: Limit users
@@ -610,6 +619,9 @@ class SettingsWindow(QWidget):
             player_row_layout.addWidget(self.tts_engine_label)
 
             self.tts_player_combo = QComboBox()
+            self.tts_player_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            self.tts_player_combo.setMinimumContentsLength(22)
+            self.tts_player_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             best_auto = available_players[0][0] if available_players else "none"
             self.tts_player_combo.addItem(f"Auto (Best detected: {best_auto})", "auto")
             for p_type, p_bin in available_players:
@@ -637,7 +649,7 @@ class SettingsWindow(QWidget):
                 self._on_change()
 
             self.tts_player_combo.currentIndexChanged.connect(on_player_combo_changed)
-            player_row_layout.addWidget(self.tts_player_combo)
+            player_row_layout.addWidget(self.tts_player_combo, stretch=1)
 
             self.tts_player_info_btn = QPushButton("Which engine is best?")
             self.tts_player_info_btn.setObjectName("ActionBtn")
@@ -674,7 +686,6 @@ class SettingsWindow(QWidget):
 
             self.tts_player_info_btn.clicked.connect(show_player_recommendations)
             player_row_layout.addWidget(self.tts_player_info_btn)
-            player_row_layout.addStretch()
             tts_layout.addLayout(player_row_layout)
 
         if sys.platform == "win32":
@@ -1026,15 +1037,15 @@ class SettingsWindow(QWidget):
         if hasattr(self, "tts_player_combo"):
             self.tts_player_combo.currentIndexChanged.connect(_sync_duck_enabled)
 
-        # Cache controls inside a nested SubCard
+        # Cache controls inside a nested SubCard (2 control rows so translations never overflow)
         cache_card = QFrame()
         cache_card.setObjectName("SubCard")
         cache_card_layout = QVBoxLayout(cache_card)
         cache_card_layout.setContentsMargins(12, 10, 12, 10)
-        cache_card_layout.setSpacing(6)
+        cache_card_layout.setSpacing(8)
 
-        tts_cache_layout = QHBoxLayout()
-        tts_cache_layout.setSpacing(10)
+        tts_cache_row1 = QHBoxLayout()
+        tts_cache_row1.setSpacing(10)
         from tts_manager import get_tts_manager
         tts_manager = get_tts_manager(self.config)
         size_mb = tts_manager.get_cache_size()
@@ -1042,13 +1053,30 @@ class SettingsWindow(QWidget):
 
         self.cache_size_label = QLabel(f"Cache size: {size_mb:.2f} MB")
         self.cache_size_label.setObjectName("ValueBadge")
-        tts_cache_layout.addWidget(self.cache_size_label)
+        tts_cache_row1.addWidget(self.cache_size_label)
+        tts_cache_row1.addStretch()
 
+        self.clear_cache_btn = QPushButton("Clear Cache")
+        self.clear_cache_btn.setObjectName("DangerBtn")
+        self.clear_cache_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.clear_cache_btn.clicked.connect(self._clear_tts_cache)
+        tts_cache_row1.addWidget(self.clear_cache_btn)
+
+        self.open_cache_btn = QPushButton("Open Folder")
+        self.open_cache_btn.setObjectName("ActionBtn")
+        self.open_cache_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.open_cache_btn.clicked.connect(self._open_cache_folder)
+        tts_cache_row1.addWidget(self.open_cache_btn)
+
+        cache_card_layout.addLayout(tts_cache_row1)
+
+        tts_cache_row2 = QHBoxLayout()
+        tts_cache_row2.setSpacing(10)
         self.cache_retention_checkbox = QCheckBox("Auto-clear older than:")
         retention_days = self.config.get("tts_cache_retention_days", 30)
         self.cache_retention_checkbox.setChecked(retention_days > 0)
         self.cache_retention_checkbox.toggled.connect(self._on_change)
-        tts_cache_layout.addWidget(self.cache_retention_checkbox)
+        tts_cache_row2.addWidget(self.cache_retention_checkbox)
 
         self.cache_retention_spin = QSpinBox()
         self.cache_retention_spin.setRange(1, 365)
@@ -1057,23 +1085,10 @@ class SettingsWindow(QWidget):
         self.cache_retention_spin.setEnabled(self.cache_retention_checkbox.isChecked())
         self.cache_retention_spin.valueChanged.connect(self._on_change)
         self.cache_retention_checkbox.toggled.connect(self.cache_retention_spin.setEnabled)
-        tts_cache_layout.addWidget(self.cache_retention_spin)
+        tts_cache_row2.addWidget(self.cache_retention_spin)
+        tts_cache_row2.addStretch()
 
-        tts_cache_layout.addStretch()
-
-        self.clear_cache_btn = QPushButton("Clear Cache")
-        self.clear_cache_btn.setObjectName("DangerBtn")
-        self.clear_cache_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.clear_cache_btn.clicked.connect(self._clear_tts_cache)
-        tts_cache_layout.addWidget(self.clear_cache_btn)
-
-        self.open_cache_btn = QPushButton("Open Folder")
-        self.open_cache_btn.setObjectName("ActionBtn")
-        self.open_cache_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.open_cache_btn.clicked.connect(self._open_cache_folder)
-        tts_cache_layout.addWidget(self.open_cache_btn)
-
-        cache_card_layout.addLayout(tts_cache_layout)
+        cache_card_layout.addLayout(tts_cache_row2)
 
         # Path label
         cache_path = get_tts_manager(self.config).cache_dir
@@ -1106,14 +1121,17 @@ class SettingsWindow(QWidget):
             monitors_layout.addWidget(cb)
 
         monitors_layout.addStretch()
+        monitors_group_layout.addLayout(monitors_layout)
+
+        reset_row = QHBoxLayout()
         self.reset_positions_btn = QPushButton("Reset overlay positions")
         self.reset_positions_btn.setObjectName("ActionBtn")
         self.reset_positions_btn.setToolTip("Place all overlays side-by-side in the center of the primary monitor.")
         self.reset_positions_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.reset_positions_btn.clicked.connect(self._on_reset_positions_clicked)
-        monitors_layout.addWidget(self.reset_positions_btn)
-
-        monitors_group_layout.addLayout(monitors_layout)
+        reset_row.addWidget(self.reset_positions_btn)
+        reset_row.addStretch()
+        monitors_group_layout.addLayout(reset_row)
 
         # Poll interval row
         poll_layout = QHBoxLayout()
@@ -1274,8 +1292,6 @@ class SettingsWindow(QWidget):
 
         layout.addStretch()
 
-        self.retranslate_ui()
-
         self.scroll_area.setWidget(self.container_widget)
         self.main_layout.addWidget(self.scroll_area, stretch=1)
 
@@ -1307,6 +1323,8 @@ class SettingsWindow(QWidget):
         button_layout.addWidget(self.save_btn)
         self.main_layout.addLayout(button_layout)
 
+        self._did_initial_fit = False
+        self.retranslate_ui()
         self._update_header_status_pill()
         self._fit_window_to_content()
         
@@ -1378,6 +1396,9 @@ class SettingsWindow(QWidget):
             theme_manager.apply_window_theme(self)
         except Exception:
             pass
+        if not getattr(self, "_did_initial_fit", False):
+            self._did_initial_fit = True
+            self._schedule_ui_timer(0, self._fit_window_to_content)
 
     def changeEvent(self, event):
         super().changeEvent(event)
@@ -1487,24 +1508,30 @@ class SettingsWindow(QWidget):
         from i18n import tr
         if hasattr(self, 'backend_discord_radio') and self.backend_discord_radio.isChecked():
             if self.config.get("discord_access_token", ""):
-                text = tr("settings.discord_status_auth", "Discord: Authorized (Local IPC)")
+                text = f"{tr('settings.backend_discord', 'Discord')} ✓"
+                tip = tr("settings.discord_status_auth", "Discord: Authorized (Local IPC)")
                 state = "connected"
             else:
-                text = tr("settings.discord_status_unauth", "Discord: Not authorized")
+                text = f"{tr('settings.backend_discord', 'Discord')} !"
+                tip = tr("settings.discord_status_unauth", "Discord: Not authorized")
                 state = "warn"
         elif hasattr(self, 'backend_mumble_radio') and self.backend_mumble_radio.isChecked():
             port = self.mumble_port_spin.value() if hasattr(self, 'mumble_port_spin') else self.config.get("mumble_port", 25640)
-            text = f"{tr('settings.backend_mumble', 'Mumble')} • IPC :{port}"
+            text = f"{tr('settings.backend_mumble', 'Mumble')} :{port}"
+            tip = text
             state = "info"
         else:
             api_key = self.api_key_input.text().strip() if hasattr(self, 'api_key_input') else self.config.get("api_key", "")
             if api_key:
-                text = f"{tr('settings.backend_ts3', 'TeamSpeak 3')} • API Key"
+                text = f"{tr('settings.backend_ts3', 'TeamSpeak 3')} ✓"
+                tip = f"{tr('settings.backend_ts3', 'TeamSpeak 3')} • API Key"
                 state = "connected"
             else:
-                text = f"{tr('settings.backend_ts3', 'TeamSpeak 3')} • No API Key"
+                text = f"{tr('settings.backend_ts3', 'TeamSpeak 3')} !"
+                tip = f"{tr('settings.backend_ts3', 'TeamSpeak 3')} • No API Key"
                 state = "warn"
         self.header_status_pill.setText(text)
+        self.header_status_pill.setToolTip(tip)
         self.header_status_pill.setProperty("state", state)
         self.header_status_pill.style().unpolish(self.header_status_pill)
         self.header_status_pill.style().polish(self.header_status_pill)
@@ -2082,10 +2109,25 @@ class SettingsWindow(QWidget):
 
     def _fit_window_to_content(self):
         if hasattr(self, 'container_widget'):
+            self.ensurePolished()
+            self.container_widget.ensurePolished()
             self.container_widget.adjustSize()
-            hint = self.container_widget.sizeHint()
-            target_w = max(920, min(hint.width() + 56, 1120))
-            target_h = min(max(self.height(), hint.height() + 90), 860)
+            content_w = max(
+                self.container_widget.minimumSizeHint().width(),
+                self.container_widget.sizeHint().width(),
+            ) + 64
+            header_w = (self.header_bar.minimumSizeHint().width() + 44) if hasattr(self, 'header_bar') else 0
+            max_w = 1240
+            try:
+                scr = self.screen() or QApplication.primaryScreen()
+                if scr is not None:
+                    avail_w = scr.availableGeometry().width()
+                    if avail_w > 0:
+                        max_w = max(920, avail_w - 80)
+            except Exception:
+                pass
+            target_w = min(max(920, content_w, header_w), max_w)
+            target_h = min(max(self.height(), 780), 860)
             self.setMinimumWidth(840)
             self.resize(target_w, target_h)
 
