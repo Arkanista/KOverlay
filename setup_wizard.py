@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 
-from PyQt6.QtCore import QEvent, QRegularExpression, Qt, QTimer, QUrl, pyqtSignal
+from PyQt6.QtCore import QRegularExpression, Qt, QThread, QTimer, QUrl, pyqtSignal
 from PyQt6.QtGui import QDesktopServices, QIcon, QPixmap, QRegularExpressionValidator
 from PyQt6.QtWidgets import (
     QApplication,
@@ -52,6 +52,84 @@ _LANG_DEFAULT_VOICE = {
     "en": "en-US-AriaNeural",
 }
 
+_ACTIVE_INSTALL_THREADS: set = set()
+
+
+class _EdgeTtsInstallThread(QThread):
+    """Install edge-tts off the Qt GUI thread so the wizard stays responsive."""
+
+    finished_install = pyqtSignal(bool)
+
+    def run(self) -> None:
+        success = False
+        commands = [
+            [sys.executable, "-m", "pip", "install", "edge-tts"],
+            [sys.executable, "-m", "pip", "install", "--user", "edge-tts"],
+            [sys.executable, "-m", "pip", "install", "--user", "--break-system-packages", "edge-tts"],
+        ]
+        for cmd in commands:
+            try:
+                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+                if res.returncode == 0:
+                    success = True
+                    break
+            except Exception:
+                pass
+        if not success and sys.platform != "win32":
+            try:
+                venv_dir = os.path.expanduser("~/.local/share/koverlay/venv")
+                if not os.path.exists(os.path.join(venv_dir, "bin", "pip")):
+                    subprocess.run([sys.executable, "-m", "venv", venv_dir], check=True, timeout=30)
+                res = subprocess.run([os.path.join(venv_dir, "bin", "pip"), "install", "edge-tts"], timeout=60)
+                if res.returncode == 0:
+                    success = True
+            except Exception:
+                pass
+        self.finished_install.emit(success)
+
+
+def _safe_int(value, default: int, min_val: int | None = None, max_val: int | None = None) -> int:
+    try:
+        num = int(value)
+    except (TypeError, ValueError):
+        num = default
+    if min_val is not None:
+        num = max(min_val, num)
+    if max_val is not None:
+        num = min(max_val, num)
+    return num
+
+
+def _safe_float(value, default: float, min_val: float | None = None, max_val: float | None = None) -> float:
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        num = default
+    if min_val is not None:
+        num = max(min_val, num)
+    if max_val is not None:
+        num = min(max_val, num)
+    return num
+
+
+def _safe_overlay_enabled(cfg: dict, overlay_id: str, default: bool = False) -> bool:
+    overlays = cfg.get("overlay_ids")
+    if not isinstance(overlays, dict):
+        return default
+    entry = overlays.get(overlay_id)
+    if not isinstance(entry, dict):
+        return default
+    return bool(entry.get("enabled", default))
+
+
+def _safe_keywords(cfg: dict) -> list[str]:
+    raw = cfg.get("target_keywords")
+    if isinstance(raw, list):
+        return [str(k).strip() for k in raw if k is not None and str(k).strip()]
+    if isinstance(raw, str):
+        return [k.strip() for k in raw.split(",") if k.strip()]
+    return ["EVE - ", "exefile.exe"]
+
 
 class SetupWizard(QWidget):
     config_changed = pyqtSignal()
@@ -70,6 +148,7 @@ class SetupWizard(QWidget):
         self._suppress_emit = False
         self._did_open_full_settings = False
         self._auth_thread = None
+        self._tts_install_thread = None
         self._current_step = 0
 
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -380,7 +459,7 @@ class SetupWizard(QWidget):
         mumble_row.addWidget(self.mumble_port_label)
         self.mumble_port_spin = QSpinBox()
         self.mumble_port_spin.setRange(1024, 65535)
-        self.mumble_port_spin.setValue(int(self.config.get("mumble_port", 25640)))
+        self.mumble_port_spin.setValue(_safe_int(self.config.get("mumble_port", 25640), 25640, 1024, 65535))
         self.mumble_port_spin.valueChanged.connect(self._apply_config)
         mumble_row.addWidget(self.mumble_port_spin)
         mumble_row.addStretch()
@@ -458,7 +537,7 @@ class SetupWizard(QWidget):
         vis_l.addWidget(self.keywords_label)
 
         self.keywords_input = QLineEdit()
-        kws = self.config.get("target_keywords", ["EVE - ", "exefile.exe"])
+        kws = _safe_keywords(self.config)
         self.keywords_input.setText(", ".join(kws))
         self.keywords_input.editingFinished.connect(self._apply_config)
         vis_l.addWidget(self.keywords_input)
@@ -476,7 +555,7 @@ class SetupWizard(QWidget):
         look_l.setSpacing(10)
 
         ov_row = QHBoxLayout()
-        ov1_enabled = bool(self.config.get("overlay_ids", {}).get("1", {}).get("enabled", True))
+        ov1_enabled = _safe_overlay_enabled(self.config, "1", True)
         self.overlay1_checkbox = QCheckBox()
         self.overlay1_checkbox.setChecked(ov1_enabled)
         self.overlay1_checkbox.toggled.connect(self._apply_config)
@@ -495,7 +574,7 @@ class SetupWizard(QWidget):
         op_row.addWidget(self.opacity_label)
         self.opacity_slider = QSlider(Qt.Orientation.Horizontal)
         self.opacity_slider.setRange(0, 100)
-        self.opacity_slider.setValue(int(round(self.config.get("opacity_normal", 0.0) * 100)))
+        self.opacity_slider.setValue(int(round(_safe_float(self.config.get("opacity_normal", 0.0), 0.0, 0.0, 1.0) * 100)))
         self.opacity_val_label = QLabel(f"{self.opacity_slider.value()}%")
         self.opacity_val_label.setObjectName("ValueBadge")
         self.opacity_val_label.setMinimumWidth(42)
@@ -541,7 +620,7 @@ class SetupWizard(QWidget):
         self.tts_checkbox.toggled.connect(self._on_tts_toggled)
         status_row.addWidget(self.tts_checkbox)
         status_row.addStretch()
-        self.install_tts_btn = QPushButton("Install edge-tts")
+        self.install_tts_btn = QPushButton()
         self.install_tts_btn.setObjectName("PrimaryBtn")
         self.install_tts_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.install_tts_btn.clicked.connect(self._on_install_edge_tts)
@@ -576,6 +655,10 @@ class SetupWizard(QWidget):
         for label, val in TTS_VOICES:
             self.tts_voice_combo.addItem(label, val)
         cur_voice = self.config.get("tts_voice")
+        if cur_voice == "pl-PL-AgnieszkaNeural":
+            cur_voice = "pl-PL-ZofiaNeural"
+            if not self._dry_run:
+                self.config["tts_voice"] = cur_voice
         if not cur_voice:
             cur_voice = _LANG_DEFAULT_VOICE.get(self.config.get("language", "en"), "en-US-AriaNeural")
         v_idx = self.tts_voice_combo.findData(cur_voice)
@@ -592,7 +675,7 @@ class SetupWizard(QWidget):
         self.tts_vol_slider = QSlider(Qt.Orientation.Horizontal)
         self.tts_vol_slider.setRange(0, 100)
         self.tts_vol_slider.setSingleStep(5)
-        self.tts_vol_slider.setValue(int(self.config.get("tts_volume", 80)))
+        self.tts_vol_slider.setValue(_safe_int(self.config.get("tts_volume", 80), 80, 0, 100))
         self.tts_vol_val_label = QLabel(f"{self.tts_vol_slider.value()}%")
         self.tts_vol_val_label.setObjectName("ValueBadge")
         self.tts_vol_val_label.setMinimumWidth(42)
@@ -605,7 +688,7 @@ class SetupWizard(QWidget):
 
         ev_grid = QGridLayout()
         ev_grid.setSpacing(8)
-        validator_re = QRegularExpression(r"^[A-Za-z0-9.,!? %ąćęłńóśźżĄĆĘŁŃÓŚŹŻ-]{0,40}$")
+        validator_re = QRegularExpression(r"^[\p{L}\p{N}.,!?¡¿ %'_-]{0,40}$")
         self.tts_join_checkbox = QCheckBox()
         self.tts_join_checkbox.setChecked(bool(self.config.get("tts_join_enabled", True)))
         self.tts_join_checkbox.toggled.connect(self._on_tts_event_toggled)
@@ -613,8 +696,8 @@ class SetupWizard(QWidget):
         self.tts_join_text.setMaxLength(40)
         self.tts_join_text.setMinimumHeight(34)
         self.tts_join_text.setValidator(QRegularExpressionValidator(validator_re))
-        self.tts_join_text.setText(self.config.get("tts_join_text", "%NICK joined"))
-        self.tts_join_text.textChanged.connect(self._apply_config)
+        self.tts_join_text.setText(str(self.config.get("tts_join_text", "%NICK joined") or ""))
+        self.tts_join_text.editingFinished.connect(self._apply_config)
 
         self.tts_leave_checkbox = QCheckBox()
         self.tts_leave_checkbox.setChecked(bool(self.config.get("tts_leave_enabled", False)))
@@ -623,8 +706,8 @@ class SetupWizard(QWidget):
         self.tts_leave_text.setMaxLength(40)
         self.tts_leave_text.setMinimumHeight(34)
         self.tts_leave_text.setValidator(QRegularExpressionValidator(validator_re))
-        self.tts_leave_text.setText(self.config.get("tts_leave_text", "%NICK left"))
-        self.tts_leave_text.textChanged.connect(self._apply_config)
+        self.tts_leave_text.setText(str(self.config.get("tts_leave_text", "%NICK left") or ""))
+        self.tts_leave_text.editingFinished.connect(self._apply_config)
 
         ev_grid.addWidget(self.tts_join_checkbox, 0, 0)
         ev_grid.addWidget(self.tts_join_text, 0, 1)
@@ -748,11 +831,22 @@ class SetupWizard(QWidget):
         self._apply_config()
         self._go_to_step(self._current_step - 1)
 
+    def _show_dry_run_notice(self) -> None:
+        QMessageBox.information(
+            self,
+            tr("wizard.title", "KOverlay Setup Wizard"),
+            tr(
+                "wizard.dry_run_banner",
+                "TEST MODE: Previewing the setup wizard with a temporary copy — your local settings will not be modified.",
+            ),
+        )
+
     def _go_next(self) -> None:
-        self._apply_config()
+        self._apply_config(commit_tts_availability=True)
         if self._current_step >= self.TOTAL_STEPS - 1:
-            self.config["setup_completed"] = True
-            self.config_changed.emit()
+            if not self._dry_run:
+                self.config["setup_completed"] = True
+                self.config_changed.emit()
             self.finished_wizard.emit()
             self.close()
         else:
@@ -762,9 +856,10 @@ class SetupWizard(QWidget):
         if self._did_open_full_settings:
             return
         self._did_open_full_settings = True
-        self._apply_config()
-        self.config["setup_completed"] = True
-        self.config_changed.emit()
+        self._apply_config(commit_tts_availability=True)
+        if not self._dry_run:
+            self.config["setup_completed"] = True
+            self.config_changed.emit()
         self.open_full_settings_requested.emit()
         self.close()
 
@@ -849,11 +944,16 @@ class SetupWizard(QWidget):
             self.tts_checkbox.setChecked(False)
             self.tts_checkbox.blockSignals(False)
             self.tts_checkbox.setEnabled(False)
-            self.config["tts_enabled"] = False
             missing = []
             if not status["edge_tts"]:
                 missing.append("edge-tts")
                 self.install_tts_btn.setVisible(True)
+                if self._tts_install_thread is not None and self._tts_install_thread.isRunning():
+                    self.install_tts_btn.setEnabled(False)
+                    self.install_tts_btn.setText(tr("wizard.tts_installing", "Installing..."))
+                else:
+                    self.install_tts_btn.setEnabled(True)
+                    self.install_tts_btn.setText(tr("wizard.tts_install_btn", "Install edge-tts"))
             else:
                 self.install_tts_btn.setVisible(False)
             if not status.get("player_type"):
@@ -872,42 +972,51 @@ class SetupWizard(QWidget):
         self._sync_tts_children()
 
     def _on_install_edge_tts(self) -> None:
+        if self._dry_run:
+            self._show_dry_run_notice()
+            return
+        if self._tts_install_thread is not None and self._tts_install_thread.isRunning():
+            return
         self.install_tts_btn.setEnabled(False)
-        self.install_tts_btn.setText("Installing...")
-        QApplication.processEvents()
-        success = False
-        commands = [
-            [sys.executable, "-m", "pip", "install", "edge-tts"],
-            [sys.executable, "-m", "pip", "install", "--user", "edge-tts"],
-            [sys.executable, "-m", "pip", "install", "--user", "--break-system-packages", "edge-tts"],
-        ]
-        for cmd in commands:
-            try:
-                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
-                if res.returncode == 0:
-                    success = True
-                    break
-            except Exception:
-                pass
-        if not success and sys.platform != "win32":
-            try:
-                venv_dir = os.path.expanduser("~/.local/share/koverlay/venv")
-                if not os.path.exists(os.path.join(venv_dir, "bin", "pip")):
-                    subprocess.run([sys.executable, "-m", "venv", venv_dir], check=True, timeout=30)
-                res = subprocess.run([os.path.join(venv_dir, "bin", "pip"), "install", "edge-tts"], timeout=60)
-                if res.returncode == 0:
-                    success = True
-            except Exception:
-                pass
+        self.install_tts_btn.setText(tr("wizard.tts_installing", "Installing..."))
+        self._tts_install_thread = _EdgeTtsInstallThread(None)
+        _ACTIVE_INSTALL_THREADS.add(self._tts_install_thread)
+        self._tts_install_thread.finished_install.connect(self._on_edge_tts_install_done)
+        self._tts_install_thread.finished.connect(
+            lambda t=self._tts_install_thread: _ACTIVE_INSTALL_THREADS.discard(t)
+        )
+        self._tts_install_thread.finished.connect(self._tts_install_thread.deleteLater)
+        self._tts_install_thread.start()
+
+    def _on_edge_tts_install_done(self, _success: bool) -> None:
+        from PyQt6 import sip
+
+        self._tts_install_thread = None
+        if self._is_closing or sip.isdeleted(self):
+            return
         get_tts_manager(self.config).refresh_capabilities(self.config.get("tts_audio_player", "auto"))
         self._refresh_tts_status()
         if self.tts_checkbox.isEnabled():
             self.tts_checkbox.setChecked(True)
         else:
             self.install_tts_btn.setEnabled(True)
-            self.install_tts_btn.setText("Install edge-tts")
+            self.install_tts_btn.setText(tr("wizard.tts_install_btn", "Install edge-tts"))
 
     def _update_discord_ui(self) -> None:
+        if self._auth_thread is not None and self._auth_thread.isRunning():
+            self.discord_status_label.setText(
+                tr("settings.discord_status_waiting", "Discord: Waiting for authorization in Discord...")
+            )
+            self.discord_status_label.setProperty("state", "warn")
+            self.discord_auth_btn.setVisible(True)
+            self.discord_auth_btn.setEnabled(False)
+            self.discord_auth_btn.setText(tr("settings.discord_btn_authorizing", "Authorizing... (Check Discord)"))
+            self.discord_reauth_btn.setVisible(False)
+            self.discord_reauth_btn.setEnabled(False)
+            self.discord_status_label.style().unpolish(self.discord_status_label)
+            self.discord_status_label.style().polish(self.discord_status_label)
+            return
+
         token = self.config.get("discord_access_token", "")
         if token:
             self.discord_status_label.setText(tr("settings.discord_status_auth", "Discord: Authorized (Local IPC)"))
@@ -931,14 +1040,7 @@ class SetupWizard(QWidget):
 
     def _start_discord_authorization(self) -> None:
         if self._dry_run:
-            QMessageBox.information(
-                self,
-                tr("wizard.title", "KOverlay Setup Wizard"),
-                tr(
-                    "wizard.dry_run_banner",
-                    "TEST MODE: Previewing the setup wizard with a temporary copy — your local settings will not be modified.",
-                ),
-            )
+            self._show_dry_run_notice()
             return
         from discord_client import DiscordAuthThread
 
@@ -990,14 +1092,7 @@ class SetupWizard(QWidget):
 
     def _install_mumble_plugin(self) -> None:
         if self._dry_run:
-            QMessageBox.information(
-                self,
-                tr("wizard.title", "KOverlay Setup Wizard"),
-                tr(
-                    "wizard.dry_run_banner",
-                    "TEST MODE: Previewing the setup wizard with a temporary copy — your local settings will not be modified.",
-                ),
-            )
+            self._show_dry_run_notice()
             return
         if sys.platform == "win32":
             app_dir = os.path.dirname(os.path.abspath(__file__))
@@ -1084,6 +1179,9 @@ class SetupWizard(QWidget):
             )
 
     def _on_reset_positions_clicked(self) -> None:
+        if self._dry_run:
+            self._show_dry_run_notice()
+            return
         self.reset_positions_requested.emit()
         self.reset_positions_btn.setText(tr("settings.positions_reset_done", "Positions Reset! ✓"))
         from PyQt6 import sip
@@ -1111,7 +1209,7 @@ class SetupWizard(QWidget):
             rate=self.config.get("tts_rate", "+0%"),
         )
 
-    def _apply_config(self) -> None:
+    def _apply_config(self, commit_tts_availability: bool = False) -> None:
         if self._suppress_emit:
             return
         lang = self.language_combo.currentData()
@@ -1129,13 +1227,21 @@ class SetupWizard(QWidget):
         self.config["mumble_port"] = self.mumble_port_spin.value()
         self.config["game_only"] = self.game_only_checkbox.isChecked()
         self.config["target_keywords"] = [k.strip() for k in self.keywords_input.text().split(",") if k.strip()]
-        self.config.setdefault("overlay_ids", {}).setdefault("1", {})["enabled"] = self.overlay1_checkbox.isChecked()
+        overlays = self.config.get("overlay_ids")
+        if not isinstance(overlays, dict):
+            overlays = {}
+            self.config["overlay_ids"] = overlays
+        ov1 = overlays.get("1")
+        if not isinstance(ov1, dict):
+            ov1 = {}
+            overlays["1"] = ov1
+        ov1["enabled"] = self.overlay1_checkbox.isChecked()
         self.config["opacity_normal"] = self.opacity_slider.value() / 100.0
         self.config["show_header"] = self.header_checkbox.isChecked()
 
         if self.tts_checkbox.isEnabled():
             self.config["tts_enabled"] = self.tts_checkbox.isChecked()
-        else:
+        elif commit_tts_availability or self._current_step >= 3:
             self.config["tts_enabled"] = False
         self.config["tts_voice"] = self.tts_voice_combo.currentData()
         self.config["tts_volume"] = self.tts_vol_slider.value()
@@ -1172,7 +1278,7 @@ class SetupWizard(QWidget):
             self._sum_values["platform"].setText(f"{tr('settings.backend_ts3', 'TeamSpeak 3')} — {st}")
 
         if self.config.get("game_only", True):
-            kws = ", ".join(self.config.get("target_keywords", []))
+            kws = ", ".join(_safe_keywords(self.config))
             vis_text = tr("wizard.summary_game_only", "Only when game is active")
             if kws:
                 vis_text = f"{vis_text} ({kws})"
@@ -1180,9 +1286,9 @@ class SetupWizard(QWidget):
             vis_text = tr("wizard.summary_always_visible", "Always visible")
         self._sum_values["visibility"].setText(vis_text)
 
-        if self.config.get("tts_enabled", False):
+        if self.tts_checkbox.isEnabled() and self.config.get("tts_enabled", False):
             voice_lbl = self.tts_voice_combo.currentText()
-            vol = int(self.config.get("tts_volume", 80))
+            vol = _safe_int(self.config.get("tts_volume", 80), 80, 0, 100)
             self._sum_values["tts"].setText(
                 tr("wizard.summary_tts_on", "Enabled ({voice}, {vol}%)", voice=voice_lbl, vol=vol)
             )
@@ -1191,7 +1297,7 @@ class SetupWizard(QWidget):
 
         enabled_ov = [
             oid for oid in ("1", "2", "3", "4")
-            if self.config.get("overlay_ids", {}).get(oid, {}).get("enabled", False)
+            if _safe_overlay_enabled(self.config, oid, False)
         ]
         self._sum_values["overlays"].setText(", ".join(f"#{o}" for o in enabled_ov) if enabled_ov else "—")
 
@@ -1378,7 +1484,7 @@ class SetupWizard(QWidget):
         self._is_closing = True
         if self._auth_thread is not None and self._auth_thread.isRunning():
             self._auth_thread.cancel()
-        if not self.config.get("setup_completed", False):
+        if not self._dry_run and not self.config.get("setup_completed", False):
             self.config["setup_completed"] = True
             if not self._suppress_emit:
                 self.config_changed.emit()

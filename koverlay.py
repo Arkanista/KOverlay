@@ -200,7 +200,7 @@ class MainApp:
         )
 
         if self.first_run or not self.cfg.get("setup_completed", False):
-            QTimer.singleShot(600, self.show_setup_wizard)
+            QTimer.singleShot(600, self._maybe_show_setup_wizard)
 
         # Connections
         self.tray.move_toggled.connect(self.on_move_toggled)
@@ -336,6 +336,11 @@ class MainApp:
             windows.append(self.discord_channels_dialog)
         import theme_manager
         theme_manager.check_and_update_theme(self.app, windows)
+
+    def _maybe_show_setup_wizard(self):
+        if getattr(self, 'settings_dialog', None) is not None or getattr(self, 'setup_wizard', None) is not None:
+            return
+        self.show_setup_wizard()
 
     def show_setup_wizard(self):
         if getattr(self, 'setup_wizard', None) is not None:
@@ -988,8 +993,10 @@ def run_test_wizard():
 
     test_cfg = copy.deepcopy(config.load_config())
     test_cfg["setup_completed"] = False
-    if "overlay_ids" not in test_cfg:
-        test_cfg["overlay_ids"] = {"1": {"enabled": True, "pos_x": 100, "pos_y": 100}}
+    if not isinstance(test_cfg.get("overlay_ids"), dict):
+        test_cfg["overlay_ids"] = {}
+    if not isinstance(test_cfg["overlay_ids"].get("1"), dict):
+        test_cfg["overlay_ids"]["1"] = {"enabled": True, "pos_x": 100, "pos_y": 100}
 
     i18n.set_language(test_cfg.get("language", "en"))
 

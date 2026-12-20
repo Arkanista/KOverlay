@@ -252,5 +252,7 @@
   "wizard.summary_discord_missing": "Noch nicht autorisiert",
   "wizard.summary_mumble_port": "IPC Port {port}",
   "wizard.summary_tray_reminder": "ℹ️<b>Denken Sie daran:</b> KOverlay läuft weiterhin in der Taskleiste (in der Nähe der Uhr). Klicken Sie jederzeit mit der rechten Maustaste auf das Taskleistensymbol, um Overlays zu verschieben, TTS stummzuschalten, diesen Assistenten erneut auszuführen oder die vollständigen Einstellungen zu öffnen.",
-  "wizard.dry_run_banner": "TESTMODUS: Vorschau des Assistenten mit einer temporären Kopie – Ihre lokalen Einstellungen werden nicht geändert."
+  "wizard.dry_run_banner": "TESTMODUS: Vorschau des Assistenten mit einer temporären Kopie – Ihre lokalen Einstellungen werden nicht geändert.",
+  "wizard.tts_install_btn": "edge-tts installieren",
+  "wizard.tts_installing": "Installiere..."
 }

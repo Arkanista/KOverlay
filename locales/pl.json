@@ -252,5 +252,7 @@
   "wizard.summary_discord_missing": "Jeszcze nie autoryzowany",
   "wizard.summary_mumble_port": "Port IPC {port}",
   "wizard.summary_tray_reminder": "ℹ️ <b>Pamiętaj:</b> KOverlay działa w tle w zasobniku systemowym (obok zegara). Kliknij ikonę prawym przyciskiem myszy, aby przesuwać nakładki, wyciszać TTS, uruchomić kreator ponownie lub otworzyć pełne ustawienia.",
-  "wizard.dry_run_banner": "TRYB TESTOWY: Podgląd kreatora na tymczasowej kopii — Twoje lokalne ustawienia nie zostaną zmienione."
+  "wizard.dry_run_banner": "TRYB TESTOWY: Podgląd kreatora na tymczasowej kopii — Twoje lokalne ustawienia nie zostaną zmienione.",
+  "wizard.tts_install_btn": "Zainstaluj edge-tts",
+  "wizard.tts_installing": "Instalowanie..."
 }

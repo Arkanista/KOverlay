@@ -110,6 +110,14 @@ def load_config():
             # Existing users upgrading from older versions should not be interrupted by the wizard
             if "setup_completed" not in cfg:
                 cfg["setup_completed"] = True
+            elif not isinstance(cfg.get("setup_completed"), bool):
+                raw_sc = cfg.get("setup_completed")
+                if isinstance(raw_sc, str):
+                    cfg["setup_completed"] = raw_sc.strip().lower() in ("true", "1", "yes")
+                elif raw_sc is None:
+                    cfg["setup_completed"] = False
+                else:
+                    cfg["setup_completed"] = bool(raw_sc)
             if "voice_backend" not in cfg:
                 cfg["voice_backend"] = "ts3"
             if "mumble_port" not in cfg:

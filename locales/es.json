@@ -252,5 +252,7 @@
   "wizard.summary_discord_missing": "Aún no autorizado",
   "wizard.summary_mumble_port": "IPC puerto {port}",
   "wizard.summary_tray_reminder": "ℹ️<b>Recuerda:</b> KOverlay permanece ejecutándose en la bandeja del sistema (cerca del reloj). Haga clic con el botón derecho en el icono de la bandeja en cualquier momento para mover las superposiciones, silenciar TTS, volver a ejecutar este asistente o abrir Configuración completa.",
-  "wizard.dry_run_banner": "MODO DE PRUEBA: Vista previa del asistente con una copia temporal: tu configuración local no se modificará."
+  "wizard.dry_run_banner": "MODO DE PRUEBA: Vista previa del asistente con una copia temporal: tu configuración local no se modificará.",
+  "wizard.tts_install_btn": "Instalar edge-tts",
+  "wizard.tts_installing": "Instalando..."
 }
