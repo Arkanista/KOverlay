@@ -102,7 +102,7 @@ def load_config():
     if not os.path.exists(CONFIG_FILE):
         return default_config
     try:
-        with open(CONFIG_FILE, "r") as f:
+        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
             cfg = json.load(f)
             # Ensure defaults for newly introduced keys
             if "language" not in cfg:
@@ -279,7 +279,7 @@ def clean_nickname(name: str, config: dict) -> str:
 def save_config(config_data):
     os.makedirs(os.path.dirname(CONFIG_FILE), exist_ok=True)
     try:
-        with open(CONFIG_FILE, "w") as f:
-            json.dump(config_data, f, indent=4)
+        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump(config_data, f, indent=4, ensure_ascii=False)
     except Exception as e:
         print(f"Error saving config: {e}")

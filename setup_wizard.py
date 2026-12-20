@@ -67,9 +67,16 @@ class _EdgeTtsInstallThread(QThread):
             [sys.executable, "-m", "pip", "install", "--user", "edge-tts"],
             [sys.executable, "-m", "pip", "install", "--user", "--break-system-packages", "edge-tts"],
         ]
+        creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
         for cmd in commands:
             try:
-                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+                res = subprocess.run(
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    timeout=60,
+                    creationflags=creation_flags,
+                )
                 if res.returncode == 0:
                     success = True
                     break
@@ -1107,12 +1114,15 @@ class SetupWizard(QWidget):
                 os.path.expandvars(r"%LOCALAPPDATA%\Mumble\Mumble\Plugins"),
             ]
             if src_dll:
+                copied_any = False
+                last_err = None
                 for target_dir in target_dirs:
                     try:
                         os.makedirs(target_dir, exist_ok=True)
                         shutil.copy2(src_dll, os.path.join(target_dir, "koverlay_mumble.dll"))
-                    except Exception:
-                        pass
+                        copied_any = True
+                    except Exception as e:
+                        last_err = e
                 bundle_src = os.path.join(app_dir, "mumble_plugin", "koverlay_mumble.mumble_plugin")
                 if os.path.isfile(bundle_src):
                     for target_dir in target_dirs:
@@ -1120,20 +1130,37 @@ class SetupWizard(QWidget):
                             shutil.copy2(bundle_src, os.path.join(target_dir, "koverlay_mumble.mumble_plugin"))
                         except Exception:
                             pass
-                QMessageBox.information(
-                    self,
-                    "Mumble Plugin Installed (Windows)",
-                    "<b>KOverlay Mumble Plugin successfully installed!</b><br><br>"
-                    "Restart Mumble or open <b>Configure &rarr; Settings &rarr; Plugins</b> and enable it.",
-                )
+                if copied_any:
+                    QMessageBox.information(
+                        self,
+                        tr("settings.mumble_dlg_ok_title", "Mumble Plugin Installed"),
+                        tr(
+                            "settings.mumble_dlg_ok_msg",
+                            "KOverlay Mumble Plugin successfully built and installed!\n\n"
+                            "Next step:\n"
+                            "1. Open Mumble\n"
+                            "2. Go to: Configure -> Settings -> Plugins\n"
+                            "3. Ensure 'KOverlay Mumble Plugin' is enabled.",
+                        ),
+                    )
+                else:
+                    QMessageBox.critical(
+                        self,
+                        tr("settings.mumble_dlg_fail_title", "Installation Failed"),
+                        tr("settings.mumble_dlg_fail_msg", "Failed to build/install plugin:\n\n{error}", error=last_err or ""),
+                    )
             else:
                 plugins_dir = target_dirs[0]
                 reply = QMessageBox.information(
                     self,
-                    "Mumble Plugin Setup (Windows)",
-                    "<b>koverlay_mumble.dll was not found in your KOverlay directory.</b><br><br>"
-                    "Download it from <a href='https://github.com/Arkanista/KOverlay/releases/latest'>GitHub Releases</a> "
-                    f"and place it in:<br><code>{plugins_dir}</code>",
+                    tr("wizard.mumble_win_missing_title", "Mumble Plugin Setup (Windows)"),
+                    tr(
+                        "wizard.mumble_win_missing_msg",
+                        "<b>koverlay_mumble.dll was not found in your KOverlay directory.</b><br><br>"
+                        "Download it from <a href='https://github.com/Arkanista/KOverlay/releases/latest'>GitHub Releases</a> "
+                        "and place it in:<br><code>{path}</code>",
+                        path=plugins_dir,
+                    ),
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                     QMessageBox.StandardButton.Yes,
                 )

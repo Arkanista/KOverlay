@@ -254,5 +254,7 @@
   "wizard.summary_tray_reminder": "ℹ️<b>Denken Sie daran:</b> KOverlay läuft weiterhin in der Taskleiste (in der Nähe der Uhr). Klicken Sie jederzeit mit der rechten Maustaste auf das Taskleistensymbol, um Overlays zu verschieben, TTS stummzuschalten, diesen Assistenten erneut auszuführen oder die vollständigen Einstellungen zu öffnen.",
   "wizard.dry_run_banner": "TESTMODUS: Vorschau des Assistenten mit einer temporären Kopie – Ihre lokalen Einstellungen werden nicht geändert.",
   "wizard.tts_install_btn": "edge-tts installieren",
-  "wizard.tts_installing": "Installiere..."
+  "wizard.tts_installing": "Installiere...",
+  "wizard.mumble_win_missing_title": "Mumble-Plugin-Einrichtung (Windows)",
+  "wizard.mumble_win_missing_msg": "<b>koverlay_mumble.dll wurde im KOverlay-Verzeichnis nicht gefunden.</b><br><br>Lade sie von <a href=\"https://github.com/Arkanista/KOverlay/releases/latest\">GitHub Releases</a> herunter und lege sie hier ab:<br><code>{path}</code>"
 }

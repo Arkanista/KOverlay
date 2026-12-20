@@ -254,5 +254,7 @@
   "wizard.summary_tray_reminder": "ℹ️<b>Пам’ятайте:</b> KOverlay продовжує працювати в системному лотку (біля годинника). Клацніть правою кнопкою миші піктограму в треї, щоб перемістити накладення, вимкнути звук TTS, повторно запустити цей майстер або відкрити повні налаштування.",
   "wizard.dry_run_banner": "ТЕСТОВИЙ РЕЖИМ: попередній перегляд майстра на тимчасовій копії — ваші локальні налаштування не будуть змінені.",
   "wizard.tts_install_btn": "Встановити edge-tts",
-  "wizard.tts_installing": "Встановлення..."
+  "wizard.tts_installing": "Встановлення...",
+  "wizard.mumble_win_missing_title": "Налаштування плагіна Mumble (Windows)",
+  "wizard.mumble_win_missing_msg": "<b>Файл koverlay_mumble.dll не знайдено в папці KOverlay.</b><br><br>Завантажте його зі сторінки <a href=\"https://github.com/Arkanista/KOverlay/releases/latest\">GitHub Releases</a> і помістіть у:<br><code>{path}</code>"
 }

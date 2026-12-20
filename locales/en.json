@@ -254,5 +254,7 @@
   "wizard.summary_tray_reminder": "ℹ️ <b>Remember:</b> KOverlay stays running in the system tray (near the clock). Right-click the tray icon anytime to move overlays, mute TTS, re-run this wizard, or open Full Settings.",
   "wizard.dry_run_banner": "TEST MODE: Previewing the setup wizard with a temporary copy — your local settings will not be modified.",
   "wizard.tts_install_btn": "Install edge-tts",
-  "wizard.tts_installing": "Installing..."
+  "wizard.tts_installing": "Installing...",
+  "wizard.mumble_win_missing_title": "Mumble Plugin Setup (Windows)",
+  "wizard.mumble_win_missing_msg": "<b>koverlay_mumble.dll was not found in your KOverlay directory.</b><br><br>Download it from <a href=\"https://github.com/Arkanista/KOverlay/releases/latest\">GitHub Releases</a> and place it in:<br><code>{path}</code>"
 }

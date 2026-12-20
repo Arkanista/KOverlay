@@ -254,5 +254,7 @@
   "wizard.summary_tray_reminder": "ℹ️ <b>Pamiętaj:</b> KOverlay działa w tle w zasobniku systemowym (obok zegara). Kliknij ikonę prawym przyciskiem myszy, aby przesuwać nakładki, wyciszać TTS, uruchomić kreator ponownie lub otworzyć pełne ustawienia.",
   "wizard.dry_run_banner": "TRYB TESTOWY: Podgląd kreatora na tymczasowej kopii — Twoje lokalne ustawienia nie zostaną zmienione.",
   "wizard.tts_install_btn": "Zainstaluj edge-tts",
-  "wizard.tts_installing": "Instalowanie..."
+  "wizard.tts_installing": "Instalowanie...",
+  "wizard.mumble_win_missing_title": "Konfiguracja wtyczki Mumble (Windows)",
+  "wizard.mumble_win_missing_msg": "<b>Nie znaleziono pliku koverlay_mumble.dll w katalogu KOverlay.</b><br><br>Pobierz go z <a href=\"https://github.com/Arkanista/KOverlay/releases/latest\">GitHub Releases</a> i umieść w:<br><code>{path}</code>"
 }
