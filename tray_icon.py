@@ -197,6 +197,7 @@ class TrayIcon(QSystemTrayIcon):
     discord_refresh_channels_requested = pyqtSignal()
     discord_channels_menu_opened = pyqtSignal()
     settings_requested = pyqtSignal()
+    setup_wizard_requested = pyqtSignal()
     quit_requested = pyqtSignal()
 
     def __init__(self, parent=None, initial_mute=False, overlays_config=None, initial_platform="ts3"):
@@ -274,6 +275,9 @@ class TrayIcon(QSystemTrayIcon):
 
         self.settings_action = self.menu.addAction(tr("tray.settings", "Settings"))
         self.settings_action.triggered.connect(self.settings_requested.emit)
+
+        self.setup_wizard_action = self.menu.addAction(tr("tray.setup_wizard", "Setup Wizard..."))
+        self.setup_wizard_action.triggered.connect(self.setup_wizard_requested.emit)
 
         self.menu.addSeparator()
 
@@ -640,4 +644,6 @@ class TrayIcon(QSystemTrayIcon):
         self.action_mumble.setText(tr("tray.platform_mumble", "Mumble"))
         self.action_discord.setText(tr("tray.discord_use", "Use Discord"))
         self.settings_action.setText(tr("tray.settings", "Settings"))
+        if hasattr(self, 'setup_wizard_action'):
+            self.setup_wizard_action.setText(tr("tray.setup_wizard", "Setup Wizard..."))
         self.quit_action.setText(tr("tray.quit", "Quit"))

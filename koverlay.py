@@ -177,6 +177,8 @@ class MainApp:
         self.discord_catalog = {}
         self.discord_channels_state = None
         self.discord_channels_dialog = None
+        self.setup_wizard = None
+        self.settings_dialog = None
         self._last_discord_menu_refresh = 0.0
         
         self.tray = TrayIcon(
@@ -197,8 +199,8 @@ class MainApp:
             5000
         )
 
-        if self.first_run:
-            QTimer.singleShot(600, self.show_settings)
+        if self.first_run or not self.cfg.get("setup_completed", False):
+            QTimer.singleShot(600, self.show_setup_wizard)
 
         # Connections
         self.tray.move_toggled.connect(self.on_move_toggled)
@@ -211,6 +213,7 @@ class MainApp:
         self.tray.discord_refresh_channels_requested.connect(lambda: self.refresh_discord_channels(force=True))
         self.tray.discord_channels_menu_opened.connect(lambda: self.refresh_discord_channels(force=False))
         self.tray.settings_requested.connect(self.show_settings)
+        self.tray.setup_wizard_requested.connect(self.show_setup_wizard)
         self.tray.quit_requested.connect(self.quit)
         
         # Screen changes connection to restore overlay positions after monitor sleep/wake or hotplug
@@ -244,8 +247,13 @@ class MainApp:
         self.tracker.active_window_changed.connect(self.on_active_window_changed)
         self.tracker.start()
         
-        # Check if API key is missing (only for TS3 backend)
-        if self.cfg.get("voice_backend", "ts3") == "ts3" and not self.cfg.get("api_key"):
+        # Check if API key is missing (only for TS3 backend when setup wizard is already completed)
+        if (
+            not self.first_run
+            and self.cfg.get("setup_completed", False)
+            and self.cfg.get("voice_backend", "ts3") == "ts3"
+            and not self.cfg.get("api_key")
+        ):
             self.show_settings()
             
         # Start the blink effect requested by the user
@@ -306,6 +314,8 @@ class MainApp:
         self.tray.set_active_platform(platform)
         if hasattr(self, 'settings_dialog') and self.settings_dialog is not None:
             self.settings_dialog.set_active_platform(platform)
+        if getattr(self, 'setup_wizard', None) is not None and hasattr(self.setup_wizard, 'set_active_platform'):
+            self.setup_wizard.set_active_platform(platform)
         self.start_voice_backend()
 
     def on_blink_finished(self):
@@ -320,15 +330,68 @@ class MainApp:
             windows.append(self.settings_dialog)
             if getattr(self.settings_dialog, 'appearance_dialog', None) is not None:
                 windows.append(self.settings_dialog.appearance_dialog)
+        if getattr(self, 'setup_wizard', None) is not None:
+            windows.append(self.setup_wizard)
         if hasattr(self, 'discord_channels_dialog') and self.discord_channels_dialog is not None:
             windows.append(self.discord_channels_dialog)
         import theme_manager
         theme_manager.check_and_update_theme(self.app, windows)
 
+    def show_setup_wizard(self):
+        if getattr(self, 'setup_wizard', None) is not None:
+            self.setup_wizard.show()
+            self.setup_wizard.raise_()
+            self.setup_wizard.activateWindow()
+            return
+
+        if getattr(self, 'settings_dialog', None) is not None:
+            try:
+                self.settings_dialog.close()
+            except Exception:
+                pass
+            self.settings_dialog = None
+
+        for overlay_id, overlay in self.overlays.items():
+            if self.is_overlay_enabled(overlay_id):
+                overlay.set_move_mode(True)
+
+        from setup_wizard import SetupWizard
+        self.setup_wizard = SetupWizard(self.cfg)
+        self.setup_wizard.config_changed.connect(self.on_settings_changed)
+        self.setup_wizard.open_full_settings_requested.connect(self._on_wizard_open_full_settings)
+        self.setup_wizard.reset_positions_requested.connect(self.reset_overlay_positions)
+        self.setup_wizard.closed.connect(self._on_wizard_closed)
+        self.setup_wizard.show()
+
+        import theme_manager
+        theme_manager.apply_window_theme(self.setup_wizard)
+
+    def _on_wizard_open_full_settings(self):
+        self.show_settings()
+
+    def _on_wizard_closed(self):
+        self.setup_wizard = None
+        if getattr(self, 'settings_dialog', None) is not None:
+            return
+        for overlay_id, overlay in self.overlays.items():
+            if getattr(overlay, 'move_mode', False):
+                overlay.set_move_mode(False)
+            if not self.is_overlay_enabled(overlay_id) and overlay.isVisible():
+                overlay.hide()
+        if hasattr(self, 'tracker') and hasattr(self.tracker, 'last_state'):
+            self.on_active_window_changed(self.tracker.last_state)
+
     def show_settings(self):
         if hasattr(self, 'settings_dialog') and self.settings_dialog is not None:
             self.settings_dialog.activateWindow()
             return
+
+        if getattr(self, 'setup_wizard', None) is not None and not getattr(self.setup_wizard, '_did_open_full_settings', False):
+            try:
+                self.setup_wizard.close()
+            except Exception:
+                pass
+            self.setup_wizard = None
 
         for overlay_id, overlay in self.overlays.items():
             if self.is_overlay_enabled(overlay_id):
@@ -440,7 +503,10 @@ class MainApp:
             self.tray.retranslate_ui()
         self._sync_discord_tray_status()
         
-        is_settings_open = hasattr(self, 'settings_dialog') and self.settings_dialog is not None
+        is_settings_open = (
+            (hasattr(self, 'settings_dialog') and self.settings_dialog is not None)
+            or (getattr(self, 'setup_wizard', None) is not None)
+        )
         is_move_toggled = self.tray.move_action.isChecked()
 
         # Update overlay states based on checkboxes (never delete, only hide/show)
@@ -451,13 +517,19 @@ class MainApp:
             # Keep tray icon in sync
             self.tray.update_overlay_state(overlay_id, is_enabled)
 
-            # Keep settings dialog checkboxes in sync if open
+            # Keep settings dialog / wizard checkboxes in sync if open
             if hasattr(self, 'settings_dialog') and self.settings_dialog is not None and hasattr(self.settings_dialog, 'monitor_checkboxes'):
                 cb = self.settings_dialog.monitor_checkboxes.get(overlay_id)
                 if cb and cb.isChecked() != is_enabled:
                     cb.blockSignals(True)
                     cb.setChecked(is_enabled)
                     cb.blockSignals(False)
+            if overlay_id == "1" and getattr(self, 'setup_wizard', None) is not None and hasattr(self.setup_wizard, 'overlay1_checkbox'):
+                wcb = self.setup_wizard.overlay1_checkbox
+                if wcb.isChecked() != is_enabled:
+                    wcb.blockSignals(True)
+                    wcb.setChecked(is_enabled)
+                    wcb.blockSignals(False)
             
             overlay = self.overlays.get(overlay_id)
             if overlay is None:
@@ -708,12 +780,16 @@ class MainApp:
         self._sync_discord_tray_status()
         if hasattr(self, 'settings_dialog') and self.settings_dialog is not None:
             self.settings_dialog._update_discord_ui()
+        if getattr(self, 'setup_wizard', None) is not None:
+            self.setup_wizard._update_discord_ui()
         if self.cfg.get("voice_backend", "ts3") != "discord":
             self.cfg["voice_backend"] = "discord"
             self.save_config()
             self.tray.set_active_platform("discord")
             if hasattr(self, 'settings_dialog') and self.settings_dialog is not None:
                 self.settings_dialog.set_active_platform("discord")
+            if getattr(self, 'setup_wizard', None) is not None and hasattr(self.setup_wizard, 'set_active_platform'):
+                self.setup_wizard.set_active_platform("discord")
         self.start_voice_backend()
         if hasattr(self, 'tray') and self.tray is not None:
             self.tray.showMessage(
@@ -744,6 +820,8 @@ class MainApp:
         self._sync_discord_tray_status()
         if hasattr(self, 'settings_dialog') and self.settings_dialog is not None:
             self.settings_dialog._update_discord_ui()
+        if getattr(self, 'setup_wizard', None) is not None:
+            self.setup_wizard._update_discord_ui()
         if not token and prev_token and self.cfg.get("voice_backend", "ts3") == "discord":
             self._notify_discord_unauth("Discord authorization expired or was revoked.")
 
@@ -797,6 +875,8 @@ class MainApp:
         
     def on_settings_closed(self):
         self.settings_dialog = None
+        if getattr(self, 'setup_wizard', None) is not None:
+            return
         for overlay_id, overlay in self.overlays.items():
             if getattr(overlay, 'move_mode', False):
                 overlay.set_move_mode(False)
@@ -812,7 +892,10 @@ class MainApp:
         should_show = not game_only or is_target_active
         
         force_show = False
-        if hasattr(self, 'settings_dialog') and self.settings_dialog is not None:
+        if (
+            (hasattr(self, 'settings_dialog') and self.settings_dialog is not None)
+            or (getattr(self, 'setup_wizard', None) is not None)
+        ):
             force_show = True
             
         for overlay_id, overlay in self.overlays.items():
@@ -844,7 +927,10 @@ class MainApp:
             if self.is_overlay_enabled(overlay_id):
                 if getattr(overlay, 'move_mode', False) or getattr(overlay, 'is_blinking', False):
                     continue
-                if hasattr(self, 'settings_dialog') and self.settings_dialog is not None:
+                if (
+                    (hasattr(self, 'settings_dialog') and self.settings_dialog is not None)
+                    or (getattr(self, 'setup_wizard', None) is not None)
+                ):
                     continue
             if overlay.isVisible():
                 overlay.hide()
@@ -857,6 +943,11 @@ class MainApp:
         self.on_voice_error(err_msg)
 
     def quit(self):
+        if getattr(self, 'setup_wizard', None) is not None:
+            try:
+                self.setup_wizard.close()
+            except Exception:
+                pass
         if getattr(self, 'discord_channels_dialog', None) is not None:
             try:
                 self.discord_channels_dialog.close()
@@ -879,11 +970,60 @@ class MainApp:
     def run(self):
         sys.exit(self.app.exec())
 
+def run_test_wizard():
+    """Launch SetupWizard standalone on a temporary copy of config without modifying local settings."""
+    import copy
+    from PyQt6.QtGui import QIcon
+    import theme_manager
+    import i18n
+    from setup_wizard import SetupWizard
+
+    app = QApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(True)
+    theme_manager.apply_app_theme(app)
+
+    icon_path = os.path.join(os.path.dirname(__file__), "icon.png")
+    if os.path.exists(icon_path):
+        app.setWindowIcon(QIcon(icon_path))
+
+    test_cfg = copy.deepcopy(config.load_config())
+    test_cfg["setup_completed"] = False
+    if "overlay_ids" not in test_cfg:
+        test_cfg["overlay_ids"] = {"1": {"enabled": True, "pos_x": 100, "pos_y": 100}}
+
+    i18n.set_language(test_cfg.get("language", "en"))
+
+    holder = {"settings": None}
+
+    def _open_preview_settings():
+        sw = SettingsWindow(test_cfg)
+        sw.setWindowTitle(f"{sw.windowTitle()} [TEST]")
+        sw.show()
+        theme_manager.apply_window_theme(sw)
+        holder["settings"] = sw
+
+    wizard = SetupWizard(test_cfg, dry_run=True)
+    wizard.open_full_settings_requested.connect(_open_preview_settings)
+    wizard.show()
+    theme_manager.apply_window_theme(wizard)
+
+    exit_code = app.exec()
+    print("[KOverlay TEST] Setup wizard closed — local config.json was not modified.")
+    sys.exit(exit_code)
+
+
 if __name__ == "__main__":
-    ensure_single_instance()
     import signal
     # This allows Ctrl+C in terminal to kill the Qt app gracefully without a core dump
     signal.signal(signal.SIGINT, signal.SIG_DFL)
+    if "--test-wizard" in sys.argv[1:]:
+        try:
+            run_test_wizard()
+        except Exception:
+            exc_type, exc_value, exc_tb = sys.exc_info()
+            handle_exception(exc_type, exc_value, exc_tb)
+            sys.exit(1)
+    ensure_single_instance()
     try:
         app = MainApp()
         app.run()

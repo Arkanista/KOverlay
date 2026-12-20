@@ -2,7 +2,7 @@ import json
 import os
 import sys
 
-APP_VERSION = "1.2.7"
+APP_VERSION = "1.2.8"
 
 if sys.platform == "win32":
     app_data = os.getenv("APPDATA") or os.path.expanduser("~")
@@ -47,6 +47,7 @@ def load_config():
     _migrate_legacy_config()
     default_config = {
         "language": "en",
+        "setup_completed": False,
         "voice_backend": "ts3",
         "api_key": "",
         "mumble_port": 25640,
@@ -106,6 +107,9 @@ def load_config():
             # Ensure defaults for newly introduced keys
             if "language" not in cfg:
                 cfg["language"] = "en"
+            # Existing users upgrading from older versions should not be interrupted by the wizard
+            if "setup_completed" not in cfg:
+                cfg["setup_completed"] = True
             if "voice_backend" not in cfg:
                 cfg["voice_backend"] = "ts3"
             if "mumble_port" not in cfg:
