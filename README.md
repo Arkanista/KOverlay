@@ -35,15 +35,15 @@ Welcome to **KOverlay** – a powerful, modern overlay for Linux (X11 and Waylan
 ## Screenshots
 
 <p align="center">
-  <img src="screenshots/settings.png" alt="KOverlay Settings - Voice Platforms, Detection, TTS & Customization (Linux)" width="850">
+  <img src="screenshots/setup_wizard.png" alt="KOverlay First-Run Setup Wizard" width="780">
   <br>
-  <em>Unified Settings on Linux (KDE Wayland / X11) - Discord Voice Platform & Customization</em>
+  <em>Guided First-Run Setup Wizard (v1.2.8)</em>
 </p>
 
 <p align="center">
-  <img src="screenshots/settings_windows.png" alt="KOverlay Settings - Voice Platforms, Detection, TTS & Customization (Windows)" width="850">
+  <img src="screenshots/settings.png" alt="KOverlay Settings - Voice Platforms, Detection, TTS & Customization" width="720">
   <br>
-  <em>Unified Settings on Windows 10/11 - Mumble Voice Platform & Customization</em>
+  <em>Unified Settings Panel — Discord Voice Platform, TTS & Customization (v1.2.8)</em>
 </p>
 
 <p align="center">
