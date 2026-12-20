@@ -49,9 +49,9 @@ Welcome to **KOverlay** – a powerful, modern overlay for Linux (X11 and Waylan
 <p align="center">
   <img src="screenshots/overlay.png" alt="KOverlay Live Voice Overlay" width="220" style="vertical-align: middle;">
   &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
-  <img src="screenshots/tray_windows.png" alt="KOverlay Windows Tray Menu & Platform Switcher" width="200" style="vertical-align: middle;">
+  <img src="screenshots/tray.png" alt="KOverlay System Tray Menu & Platform Switcher" width="170" style="vertical-align: middle;">
   <br>
-  <em>Left: Live Voice Overlay in action (Active Channel & Speaking Indicators) &nbsp;|&nbsp; Right: System Tray Menu with Platform Switcher on Windows</em>
+  <em>Left: Live Voice Overlay in action (Discord Channels & Status Icons) &nbsp;|&nbsp; Right: System Tray Menu with Discord Channels, Platform Switcher & Setup Wizard</em>
 </p>
 
 ---
